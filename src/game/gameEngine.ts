@@ -618,6 +618,7 @@ export class BattleRoyaleEngine {
   private pullingUpTimer = 0;
   private bugDoCapaTimer = 0;
   private wasLockedWhileCrouched = false;
+  private crouchLockedTargetId: string | null = null;
   private crouchLockedDist = 20;
   private aimLockedTarget = false;
   private aimEnemyLockedTarget = false;
@@ -3675,6 +3676,8 @@ export class BattleRoyaleEngine {
     this.lockedTargetWasStanding = false;
     this.aimBreakAccum = 0;
     this.bugDoCapaTimer = 0;
+    this.wasLockedWhileCrouched = false;
+    this.crouchLockedTargetId = null;
     this.consecutiveShots = 0;
     this.sprayHoldDuration = 0;
     this.capaClimbEffort = 0;
@@ -4385,6 +4388,7 @@ export class BattleRoyaleEngine {
     this.pullingUpTimer = 0;
     this.bugDoCapaTimer = 0;
     this.wasLockedWhileCrouched = false;
+    this.crouchLockedTargetId = null;
     this.aimLockedTarget = false;
     this.aimEnemyLockedTarget = false;
     this.aimAssistActive = false;
@@ -4899,6 +4903,7 @@ export class BattleRoyaleEngine {
     this.pullingUpTimer = 0;
     this.bugDoCapaTimer = 0;
     this.wasLockedWhileCrouched = false;
+    this.crouchLockedTargetId = null;
     this.aimLockedTarget = false;
     this.aimEnemyLockedTarget = false;
     this.aimAssistActive = false;
@@ -5441,7 +5446,6 @@ export class BattleRoyaleEngine {
       }
 
       this.updateSimulation(dt);
-      this.renderActiveScene();
 
       this.hudEmitAccum += dt;
       if (this.hudDirty || this.hudEmitAccum >= 0.055) {
@@ -5449,6 +5453,8 @@ export class BattleRoyaleEngine {
         this.hudDirty = false;
         this.onHudUpdate(this.buildHudSnapshot());
       }
+
+      this.renderActiveScene();
 
       if (this.isSoftwareGl) {
         this.afterDraw(tick);
@@ -7622,6 +7628,9 @@ export class BattleRoyaleEngine {
 
     this.pullingUpTimer = Math.max(0, this.pullingUpTimer - dt);
     this.bugDoCapaTimer = Math.max(0, this.bugDoCapaTimer - dt);
+    if (this.bugDoCapaTimer <= 0 && this.stance !== 'crouch') {
+      this.crouchLockedTargetId = null;
+    }
     this.combatPoseTimer = Math.max(0, this.combatPoseTimer - dt);
     this.vaultTimer = Math.max(0, this.vaultTimer - dt);
     this.canVaultWindow = this.vaultTimer <= 0 && this.findNearbyWindowSill();
@@ -7831,7 +7840,7 @@ export class BattleRoyaleEngine {
     }
 
     if (prevStance !== this.stance) {
-      this.stanceSnapTimer = 0.02;
+      this.stanceSnapTimer = 0.06;
       if (this.stance === 'prone') {
         soundEngine.playProneDown();
       } else if (prevStance === 'prone') {
@@ -7843,11 +7852,14 @@ export class BattleRoyaleEngine {
 
     // Detect "Agacha e Levanta" (Bug do Capa) when standing up after crouching on a target
     if (prevStance === 'crouch' && this.stance === 'stand' && this.wasLockedWhileCrouched) {
-      this.bugDoCapaTimer = 0.55;
+      this.bugDoCapaTimer = 0.65;
       this.wasLockedWhileCrouched = false;
     }
     if (this.stance !== 'crouch') {
       this.wasLockedWhileCrouched = false;
+      if (this.stance === 'prone') {
+        this.crouchLockedTargetId = null;
+      }
     }
 
     // Aim & Fire edge transitions (Pistols, Fists & Swimming without surfboard stay off ADS)
@@ -7952,10 +7964,9 @@ export class BattleRoyaleEngine {
       const snapCandidate = canStickPreShot
         ? this.lockedTargetId
           ? this.getResolvedAimTarget(this.lockedTargetId)
-          : this.findAimAssistTarget(this.isAiming ? 0.33 : 0.28, assistMaxRange)
+          : this.findAimAssistTarget(this.isAiming ? 0.36 : 0.31, assistMaxRange)
         : null;
       if (snapCandidate) {
-        // Hold shot for a few rapid ms until aim-assist sticks directly onto the enemy body
         this.lockedTargetId = snapCandidate.id;
         this.lockedTargetWasStanding = !snapCandidate.isLowPose;
         this.aimBreakAccum = 0;
@@ -7963,7 +7974,7 @@ export class BattleRoyaleEngine {
         this.waitingForAimStick = true;
         this.aimStickWaitStartMs = nowFrameMs;
         this.aimSnapConverged = false;
-        this.firstShotDelayUntilMs = nowFrameMs + 34;
+        this.firstShotDelayUntilMs = 0;
         this.pendingSemiFireUntilMs = nowFrameMs + 300;
       } else {
         this.waitingForAimStick = false;
@@ -7997,18 +8008,17 @@ export class BattleRoyaleEngine {
       ? Math.max(rawCamHeight, waterSurfaceY + 0.58 - this.pos.y)
       : rawCamHeight;
 
-    // Progressive spray fatigue: crisp early grip -> loses strength while holding -> unsticks until trigger release
-    const holdGraceSec = activeDef && activeDef.fireRateMs > 250 ? 0.50 : 0.32;
-    const holdWindowSec = activeDef && activeDef.fireRateMs > 250 ? 1.15 : 0.74;
+    // Sustained spray keeps strong grip floor so grude never randomly drops during a spray
+    const holdGraceSec = activeDef && activeDef.fireRateMs > 250 ? 0.90 : 0.65;
+    const holdWindowSec = activeDef && activeDef.fireRateMs > 250 ? 2.40 : 1.80;
     const timeFatigue = THREE.MathUtils.clamp(
       (this.sprayHoldDuration - holdGraceSec) / holdWindowSec,
       0,
       1,
     );
-    const shotFatigue = THREE.MathUtils.clamp((this.consecutiveShots - 3) / 7.5, 0, 1);
-    const sprayFatigue = Math.max(timeFatigue, shotFatigue * 0.90);
-    const gripStrength = THREE.MathUtils.clamp(1.0 - sprayFatigue, 0, 1);
-    const sprayTrack = Math.max(0.18, gripStrength);
+    const shotFatigue = THREE.MathUtils.clamp((this.consecutiveShots - 5) / 14, 0, 1);
+    const sprayFatigue = Math.max(timeFatigue, shotFatigue * 0.85);
+    const gripStrength = THREE.MathUtils.clamp(1.0 - sprayFatigue * 0.48, 0.52, 1.0);
 
     // Camera Look with per-scope sensitivity (free aim when scoping without firing)
     const sensScale = this.getScopeSensitivityScale(activeScope);
@@ -8017,9 +8027,9 @@ export class BattleRoyaleEngine {
     const rawYawInput = -edges.dx * sens;
     const rawPitchInput = -edges.dy * sens * invert;
     const absRawYawIn = Math.abs(rawYawInput);
-    const isActivelyPanningYaw = absRawYawIn > 0.0014;
+    const isActivelyPanningYaw = absRawYawIn > 0.012;
 
-    // Sticky fire lock while holding trigger; never locks camera panning when player drags horizontally or vertically
+    // Very sticky fire lock while holding trigger; ignores micro-drags and only releases on strong deliberate yank away
     const hasActiveFireLock =
       assistAllowed &&
       firingOrTapSnap &&
@@ -8028,13 +8038,13 @@ export class BattleRoyaleEngine {
     let deferredPitchApplied = false;
 
     if (hasActiveFireLock) {
-      const isUpwardDrag = rawPitchInput > 0.00035 && absRawYawIn < rawPitchInput * 2.2;
-      let pushingAway = true;
+      const isUpwardDrag = rawPitchInput > 0.0003 && absRawYawIn < rawPitchInput * 2.4;
+      let pushingAway = false;
       const lockPreview = this.getResolvedAimTarget(this.lockedTargetId);
       if (lockPreview) {
         lockPreview.getChest(_v1);
         lockPreview.getHead(_v3);
-        const upperT = lockPreview.isLowPose ? 0.22 : 0.40;
+        const upperT = lockPreview.isLowPose ? 0.08 : 0.06;
         const trackYawPt =
           this.aimFocusZone === 'head'
             ? _v3
@@ -8049,28 +8059,27 @@ export class BattleRoyaleEngine {
         let previewDeltaYaw = lockAim.yaw - this.yaw;
         while (previewDeltaYaw > Math.PI) previewDeltaYaw -= Math.PI * 2;
         while (previewDeltaYaw < -Math.PI) previewDeltaYaw += Math.PI * 2;
-        pushingAway = rawYawInput * previewDeltaYaw <= 0;
+        pushingAway = rawYawInput * previewDeltaYaw < 0;
       }
 
-      if (!isUpwardDrag && absRawYawIn > 0.0016) {
-        this.aimBreakAccum += pushingAway ? absRawYawIn : absRawYawIn * 0.45;
+      if (!isUpwardDrag && pushingAway && absRawYawIn > 0.007) {
+        this.aimBreakAccum += absRawYawIn;
       } else {
-        this.aimBreakAccum = Math.max(0, this.aimBreakAccum - dt * 1.4);
+        this.aimBreakAccum = Math.max(0, this.aimBreakAccum - dt * 4.2);
       }
 
-      const breakSprayFloor = Math.max(0.55, gripStrength);
-      const breakFlick = 0.09;
-      const breakAccumLimit = 0.16 * breakSprayFloor;
+      const breakFlick = 0.26;
+      const breakAccumLimit = 0.46;
 
-      // Always honor 100% of user horizontal camera drag from fire analog or mouse
+      // Apply user horizontal look while allowing yaw magnetism to counter small pulls
       this.yaw += rawYawInput;
 
       if (
-        absRawYawIn > breakFlick ||
+        (pushingAway && absRawYawIn > breakFlick) ||
         this.aimBreakAccum > breakAccumLimit ||
-        rawPitchInput < -0.024
+        rawPitchInput < -0.095
       ) {
-        // Player pulled camera away — release lock immediately until trigger release
+        // Player deliberately yanked camera away — release lock until trigger release
         this.lockedTargetId = null;
         this.aimRelockBlockedUntilRelease = true;
         this.lockedTargetWasStanding = false;
@@ -8100,23 +8109,24 @@ export class BattleRoyaleEngine {
 
     // Track if crouched with target inside crosshair area (even before firing, for Bug do Capa)
     if (this.stance === 'crouch' && activeDef && !firingOrTapSnap) {
-      const crouchPreview = this.findAimAssistTarget(this.isAiming ? 0.17 : 0.14, assistMaxRange);
+      const crouchPreview = this.findAimAssistTarget(this.isAiming ? 0.30 : 0.18, assistMaxRange);
       if (crouchPreview) {
         this.wasLockedWhileCrouched = true;
+        this.crouchLockedTargetId = crouchPreview.id;
       }
     }
 
     // Free Fire Aim-Assist:
-    // 1) Opening scope snaps ONCE to upper chest/low neck without following moving targets
-    // 2) Firing centers tightly on upper chest/low neck when trigger is held steady,
-    //    allows smooth horizontal/vertical panning & "subir capa" on fire analog, and unsticks cleanly on drag.
+    // 1) Opening scope snaps ONCE directly onto center chest (never neck)
+    // 2) Bug do Capa (agachar -> mirar -> levantar -> atirar) seats cleanly onto enemy head without overshooting above it
+    // 3) Firing keeps strong sticky lock on chest/head that resists tiny mouse/touch pulls
     this.aimAssistActive = false;
     let justAimSnapped = false;
     let aimConvergedThisFrame = false;
 
     if (assistAllowed && activeDef) {
       if (justStartedAiming && !firingOrTapSnap) {
-        const scopeSnapTarget = this.findAimAssistTarget(0.32, assistMaxRange);
+        const scopeSnapTarget = this.findAimAssistTarget(0.34, assistMaxRange);
         if (scopeSnapTarget) {
           scopeSnapTarget.getChest(_v1);
           scopeSnapTarget.getHead(_v3);
@@ -8135,7 +8145,7 @@ export class BattleRoyaleEngine {
             targetShoulderOffset,
           );
           if (chestAim.horiz > 0.15) {
-            const upperChestT = scopeSnapTarget.isLowPose ? 0.22 : 0.40;
+            const upperChestT = scopeSnapTarget.isLowPose ? 0.08 : 0.06;
             const snapYaw = lerpAngle(chestAim.yaw, headAim.yaw, upperChestT);
             const snapPitch = THREE.MathUtils.lerp(chestAim.pitch, headAim.pitch, upperChestT);
             let dYaw = snapYaw - this.yaw;
@@ -8143,30 +8153,59 @@ export class BattleRoyaleEngine {
             while (dYaw < -Math.PI) dYaw += Math.PI * 2;
             this.yaw += dYaw;
             this.pitch = THREE.MathUtils.clamp(snapPitch, -1.05, 1.18);
+            if (this.stance === 'crouch' && !scopeSnapTarget.isLowPose) {
+              this.wasLockedWhileCrouched = true;
+              this.crouchLockedTargetId = scopeSnapTarget.id;
+              this.crouchLockedDist = chestAim.horiz;
+            }
             aimConvergedThisFrame = true;
             justAimSnapped = true;
           }
         }
+      } else if (!firingOrTapSnap && this.isAiming && this.bugDoCapaTimer > 0 && this.crouchLockedTargetId) {
+        // After crouching+aiming and standing up in ADS, seat crosshair cleanly onto head (never overshoot above head)
+        const bugTarget = this.getResolvedAimTarget(this.crouchLockedTargetId);
+        if (bugTarget && !bugTarget.isLowPose) {
+          bugTarget.getChest(_v1);
+          bugTarget.getHead(_v3);
+          const chestAim = this.computeExactAnglesToTarget(
+            _v1.x,
+            _v1.y,
+            _v1.z,
+            targetCamHeight,
+            targetShoulderOffset,
+          );
+          const headAim = this.computeExactAnglesToTarget(
+            _v3.x,
+            _v3.y,
+            _v3.z,
+            targetCamHeight,
+            targetShoulderOffset,
+          );
+          let dYaw = headAim.yaw - this.yaw;
+          while (dYaw > Math.PI) dYaw -= Math.PI * 2;
+          while (dYaw < -Math.PI) dYaw += Math.PI * 2;
+          if (chestAim.horiz > 0.15 && Math.abs(dYaw) <= 0.34 && rawPitchInput >= -0.02) {
+            const distQuality =
+              chestAim.horiz < 6
+                ? chestAim.horiz / 6
+                : chestAim.horiz <= 85
+                  ? 1.0
+                  : Math.max(0.65, 1.0 - (chestAim.horiz - 85) / 150);
+            const upperC = THREE.MathUtils.lerp(chestAim.pitch, headAim.pitch, 0.06);
+            const bugHeadPitch = THREE.MathUtils.lerp(upperC, headAim.pitch, distQuality);
+            this.pitch = THREE.MathUtils.clamp(
+              THREE.MathUtils.damp(this.pitch, bugHeadPitch, 95, dt),
+              -1.05,
+              1.18,
+            );
+            if (absRawYawIn < 0.012) {
+              this.yaw += dYaw * (1 - Math.exp(-28 * dt));
+            }
+            aimConvergedThisFrame = true;
+          }
+        }
       } else if (firingOrTapSnap) {
-        if (justStartedAiming && !this.aimRelockBlockedUntilRelease) {
-          this.lockedTargetId = null;
-          this.lockedTargetWasStanding = false;
-          this.aimBreakAccum = 0;
-          this.aimFocusZone = 'chest';
-        }
-
-        // If continuous trigger hold depleted grip force -> release lock until player stops firing and starts again
-        if (gripStrength <= 0.04 && !this.waitingForAimStick && this.lockedTargetId !== null) {
-          this.lockedTargetId = null;
-          this.aimRelockBlockedUntilRelease = true;
-          this.lockedTargetWasStanding = false;
-          this.aimBreakAccum = 0;
-          this.wasLockedWhileCrouched = false;
-          this.aimAssistActive = false;
-          this.aimFocusZone = 'chest';
-          this.pitch = THREE.MathUtils.clamp(this.pitch + 0.015, -1.05, 1.18);
-        }
-
         let target: ReturnType<BattleRoyaleEngine['getResolvedAimTarget']> = null;
         if (this.lockedTargetId && !this.aimRelockBlockedUntilRelease) {
           const existing = this.getResolvedAimTarget(this.lockedTargetId);
@@ -8209,11 +8248,11 @@ export class BattleRoyaleEngine {
           const coneRad =
             justStartedFiring || justStartedAiming
               ? this.isAiming
-                ? 0.33
-                : 0.28
+                ? 0.36
+                : 0.31
               : this.isAiming
-                ? 0.25
-                : 0.20;
+                ? 0.28
+                : 0.23;
           target = this.findAimAssistTarget(coneRad, assistMaxRange);
           if (target) {
             this.lockedTargetId = target.id;
@@ -8253,7 +8292,7 @@ export class BattleRoyaleEngine {
 
           if (chestAim.horiz > 0.15) {
             aimConvergedThisFrame = true;
-            const upperChestT = target.isLowPose ? 0.22 : 0.40;
+            const upperChestT = target.isLowPose ? 0.08 : 0.06;
             const upperChestPitch = THREE.MathUtils.lerp(
               chestAim.pitch,
               headAim.pitch,
@@ -8278,14 +8317,15 @@ export class BattleRoyaleEngine {
             const neckPitch = THREE.MathUtils.lerp(
               upperChestPitch,
               headPitch,
-              target.isLowPose ? 0.48 : 0.45,
+              target.isLowPose ? 0.48 : 0.50,
             );
-            const neckYaw = lerpAngle(upperChestYaw, headAim.yaw, 0.45);
+            const neckYaw = lerpAngle(upperChestYaw, headAim.yaw, 0.50);
             const zoneT = (this.pitch - upperChestPitch) / chestHeadSpan;
 
             this.aimAssistActive = gripStrength > 0.12;
             if (this.stance === 'crouch' && !target.isLowPose) {
               this.wasLockedWhileCrouched = true;
+              this.crouchLockedTargetId = target.id;
               this.crouchLockedDist = chestAim.horiz;
             }
 
@@ -8296,13 +8336,22 @@ export class BattleRoyaleEngine {
                 this.recentUpDragPeak * 3.8,
               );
               let startPitch = upperChestPitch;
-              if (
+              if (this.bugDoCapaTimer > 0 && !target.isLowPose && !justStartedAiming) {
+                const distQuality =
+                  chestAim.horiz < 6
+                    ? chestAim.horiz / 6
+                    : chestAim.horiz <= 85
+                      ? 1.0
+                      : Math.max(0.65, 1.0 - (chestAim.horiz - 85) / 150);
+                this.aimFocusZone = 'head';
+                startPitch = THREE.MathUtils.lerp(upperChestPitch, headPitch, distQuality);
+              } else if (
                 alreadyOnHead ||
-                (horizOffsetAtTarget <= 0.30 && zoneT >= 0.64 && this.pitch <= headTopPitch + 0.01)
+                (horizOffsetAtTarget <= 0.30 && zoneT >= 0.72 && this.pitch <= headTopPitch + 0.02)
               ) {
                 this.aimFocusZone = 'head';
                 startPitch = headPitch;
-              } else if (horizOffsetAtTarget <= 0.32 && zoneT >= 0.42 && activeUpPull < 0.004) {
+              } else if (horizOffsetAtTarget <= 0.32 && zoneT >= 0.55 && activeUpPull < 0.004) {
                 this.aimFocusZone = 'neck';
                 startPitch = neckPitch;
               } else {
@@ -8341,8 +8390,8 @@ export class BattleRoyaleEngine {
               while (deltaYaw0 < -Math.PI) deltaYaw0 += Math.PI * 2;
 
               if (this.waitingForAimStick) {
-                const yawBlendScale = isActivelyPanningYaw ? 0.35 : 1.0;
-                const pullAlpha = justStartedFiring ? 0.74 : 1 - Math.exp(-94 * dt);
+                const yawBlendScale = isActivelyPanningYaw ? 0.45 : 1.0;
+                const pullAlpha = justStartedFiring ? 0.94 : 1 - Math.exp(-125 * dt);
                 this.yaw += deltaYaw0 * pullAlpha * yawBlendScale;
                 if (deferredPitchApplied) {
                   const draggedPitch = this.pitch + rawPitchInput;
@@ -8361,8 +8410,8 @@ export class BattleRoyaleEngine {
                 while (remYaw > Math.PI) remYaw -= Math.PI * 2;
                 while (remYaw < -Math.PI) remYaw += Math.PI * 2;
                 const remPitch = startPitch - this.pitch;
-                const tolYaw = Math.max(0.014, Math.min(0.044, 0.22 / Math.max(1.5, chestAim.horiz)));
-                const tolPitch = Math.max(0.018, Math.min(0.056, 0.28 / Math.max(1.5, chestAim.horiz)));
+                const tolYaw = Math.max(0.018, Math.min(0.052, 0.25 / Math.max(1.5, chestAim.horiz)));
+                const tolPitch = Math.max(0.022, Math.min(0.064, 0.32 / Math.max(1.5, chestAim.horiz)));
                 if (
                   rawPitchInput > 0.003 ||
                   (Math.abs(remYaw) <= tolYaw && Math.abs(remPitch) <= tolPitch)
@@ -8378,7 +8427,7 @@ export class BattleRoyaleEngine {
                 }
               } else {
                 const snapBlend = justStartedAiming ? 0.99 : 0.96;
-                this.yaw += deltaYaw0 * snapBlend * (isActivelyPanningYaw ? 0.35 : 1.0);
+                this.yaw += deltaYaw0 * snapBlend * (isActivelyPanningYaw ? 0.45 : 1.0);
                 this.pitch = THREE.MathUtils.clamp(
                   THREE.MathUtils.lerp(this.pitch, startPitch, snapBlend),
                   -1.05,
@@ -8390,15 +8439,15 @@ export class BattleRoyaleEngine {
                 }
               }
             } else {
-              // Update dynamic zone with hysteresis (resting center = upper chest / low neck)
+              // Update dynamic zone with hysteresis (resting center = chest)
               if (rawPitchInput > 0) {
-                if (zoneT >= 0.54) {
+                if (zoneT >= 0.56) {
                   this.aimFocusZone = 'head';
-                } else if (zoneT >= 0.26 && this.aimFocusZone === 'chest') {
+                } else if (zoneT >= 0.30 && this.aimFocusZone === 'chest') {
                   this.aimFocusZone = 'neck';
                 }
               } else if (rawPitchInput < -0.0001) {
-                if (zoneT < 0.36) {
+                if (zoneT < 0.38) {
                   this.aimFocusZone = 'chest';
                 } else if (zoneT < 0.72 && this.aimFocusZone === 'head') {
                   this.aimFocusZone = 'neck';
@@ -8406,12 +8455,12 @@ export class BattleRoyaleEngine {
               } else {
                 if (this.aimFocusZone === 'chest') {
                   if (zoneT >= 0.68) this.aimFocusZone = 'head';
-                  else if (zoneT >= 0.45 && this.pullingUpTimer > 0) this.aimFocusZone = 'neck';
+                  else if (zoneT >= 0.48 && this.pullingUpTimer > 0) this.aimFocusZone = 'neck';
                 } else if (this.aimFocusZone === 'neck') {
                   if (zoneT >= 0.70) this.aimFocusZone = 'head';
-                  else if (zoneT < 0.26 || this.pullingUpTimer <= 0) this.aimFocusZone = 'chest';
+                  else if (zoneT < 0.30 || this.pullingUpTimer <= 0) this.aimFocusZone = 'chest';
                 } else if (zoneT < 0.44) {
-                  this.aimFocusZone = zoneT < 0.24 && this.pullingUpTimer <= 0 ? 'chest' : 'neck';
+                  this.aimFocusZone = zoneT < 0.26 && this.pullingUpTimer <= 0 ? 'chest' : 'neck';
                 }
               }
 
@@ -8425,12 +8474,13 @@ export class BattleRoyaleEngine {
               while (deltaYawZone > Math.PI) deltaYawZone -= Math.PI * 2;
               while (deltaYawZone < -Math.PI) deltaYawZone += Math.PI * 2;
 
-              // Only gently magnetize yaw when NOT actively panning horizontally on fire analog/mouse
-              const gripFactor = 0.20 + 0.80 * gripStrength;
-              if (!isActivelyPanningYaw) {
-                const yawLambda = (this.isAiming ? 26 : 20) * gripFactor;
-                this.yaw += deltaYawZone * (1 - Math.exp(-yawLambda * dt));
-              } else if (Math.abs(deltaYawZone) > 0.34) {
+              // Strong sticky yaw magnetism across small/medium horizontal drags; only break on wide deliberate pull
+              const gripFactor = 0.55 + 0.45 * gripStrength;
+              const panAtten = THREE.MathUtils.clamp(1 - (absRawYawIn - 0.004) / 0.032, 0.28, 1.0);
+              const yawLambda = (this.isAiming ? 34 : 26) * gripFactor * panAtten;
+              this.yaw += deltaYawZone * (1 - Math.exp(-yawLambda * dt));
+
+              if (absRawYawIn > 0.025 && Math.abs(deltaYawZone) > 0.68) {
                 this.lockedTargetId = null;
                 this.aimRelockBlockedUntilRelease = true;
                 this.lockedTargetWasStanding = false;
@@ -8438,25 +8488,23 @@ export class BattleRoyaleEngine {
                 this.wasLockedWhileCrouched = false;
                 this.aimAssistActive = false;
                 this.aimFocusZone = 'chest';
-              }
-
-              if (this.bugDoCapaTimer > 0 && !target.isLowPose) {
+              } else if (this.bugDoCapaTimer > 0 && !target.isLowPose) {
                 this.aimFocusZone = 'head';
                 const distQuality =
                   chestAim.horiz < 6
                     ? chestAim.horiz / 6
                     : chestAim.horiz <= 85
                       ? 1.0
-                      : Math.max(0.55, 1.0 - (chestAim.horiz - 85) / 140);
+                      : Math.max(0.65, 1.0 - (chestAim.horiz - 85) / 150);
                 const bugPitch = THREE.MathUtils.lerp(
                   upperChestPitch,
-                  headAim.pitch + 0.004,
+                  headAim.pitch,
                   distQuality,
                 );
                 this.pitch = THREE.MathUtils.damp(
                   this.pitch,
                   bugPitch,
-                  38 * Math.max(0.35, gripStrength),
+                  55 * Math.max(0.55, gripStrength),
                   dt,
                 );
               } else if (rawPitchInput > 0) {
@@ -8464,7 +8512,6 @@ export class BattleRoyaleEngine {
                   1.6,
                   this.capaClimbEffort + dt * 1.35 + rawPitchInput * 3.0,
                 );
-                // Smooth upper-chest-to-head Capa climb with responsive feel past head
                 const climbScale = THREE.MathUtils.clamp(chestHeadSpan / 0.025, 0.78, 1.34);
                 const oneShotBoost =
                   !activeDef.automatic ||
@@ -8472,21 +8519,21 @@ export class BattleRoyaleEngine {
                   activeDef.category === 'SG'
                     ? 1.32
                     : 1.12;
-                const gripClimbMult = THREE.MathUtils.lerp(0.68, 1.10, gripStrength);
-                const headCushionStart = headPitch - chestHeadSpan * 0.18;
+                const gripClimbMult = THREE.MathUtils.lerp(0.80, 1.10, gripStrength);
+                const headCushionStart = headPitch - chestHeadSpan * 0.20;
 
                 if (this.pitch < headCushionStart) {
                   const scaledUp = rawPitchInput * climbScale * oneShotBoost * gripClimbMult;
                   const nextPitch = this.pitch + scaledUp;
                   this.pitch = THREE.MathUtils.clamp(
-                    nextPitch > headTopPitch && rawPitchInput < 0.05
-                      ? THREE.MathUtils.lerp(headPitch, nextPitch, 0.52)
+                    nextPitch > headTopPitch && rawPitchInput < 0.06
+                      ? THREE.MathUtils.lerp(headPitch, nextPitch, 0.45)
                       : nextPitch,
                     -1.05,
                     1.18,
                   );
                 } else {
-                  const upCushion = rawPitchInput > 0.024 ? 1.0 : 0.72;
+                  const upCushion = rawPitchInput > 0.036 ? 1.0 : 0.62;
                   this.pitch = THREE.MathUtils.clamp(
                     this.pitch + rawPitchInput * upCushion,
                     -1.05,
@@ -8494,8 +8541,8 @@ export class BattleRoyaleEngine {
                   );
                 }
 
-                if (this.pitch > headTopPitch + 0.055 || rawPitchInput > 0.14) {
-                  // Pulled deliberately past head — unstick until fire release
+                if (this.pitch > headTopPitch + 0.13 || rawPitchInput > 0.28) {
+                  // Pulled deliberately way past head — unstick until fire release
                   this.lockedTargetId = null;
                   this.aimRelockBlockedUntilRelease = true;
                   this.lockedTargetWasStanding = false;
@@ -8503,10 +8550,10 @@ export class BattleRoyaleEngine {
                   this.wasLockedWhileCrouched = false;
                   this.aimAssistActive = false;
                   this.aimFocusZone = 'chest';
-                } else if (this.pitch >= headCushionStart && this.pitch <= headTopPitch + 0.025) {
+                } else if (this.pitch >= headCushionStart && this.pitch <= headTopPitch + 0.06) {
                   this.aimFocusZone = 'head';
-                  if (rawPitchInput < 0.014) {
-                    const headMagnet = (this.isAiming ? 24 : 18) * gripFactor;
+                  if (rawPitchInput < 0.022) {
+                    const headMagnet = (this.isAiming ? 28 : 22) * gripFactor;
                     this.pitch = THREE.MathUtils.clamp(
                       THREE.MathUtils.damp(this.pitch, headPitch, headMagnet, dt),
                       -1.05,
@@ -8516,7 +8563,7 @@ export class BattleRoyaleEngine {
                 }
               } else if (rawPitchInput < -0.0001) {
                 this.pitch = THREE.MathUtils.clamp(this.pitch + rawPitchInput, -1.05, 1.18);
-                if (this.pitch < upperChestPitch - 0.05 || rawPitchInput < -0.024) {
+                if (this.pitch < upperChestPitch - 0.18 || rawPitchInput < -0.095) {
                   this.lockedTargetId = null;
                   this.lockedTargetWasStanding = false;
                   this.aimRelockBlockedUntilRelease = true;
@@ -8525,7 +8572,7 @@ export class BattleRoyaleEngine {
                   this.aimFocusZone = 'chest';
                 }
               } else {
-                const dampRate = (this.isAiming ? 28 : 24) * gripFactor;
+                const dampRate = (this.isAiming ? 34 : 28) * gripFactor;
                 const zoneTargetPitch =
                   this.aimFocusZone === 'head'
                     ? headPitch
@@ -8537,7 +8584,7 @@ export class BattleRoyaleEngine {
                   this.pitch = THREE.MathUtils.clamp(
                     this.pitch,
                     zoneTargetPitch,
-                    headTopPitch + 0.055,
+                    headTopPitch + 0.08,
                   );
                 } else {
                   this.pitch = THREE.MathUtils.clamp(
@@ -9070,7 +9117,7 @@ export class BattleRoyaleEngine {
       !this.isHoldingGrenade &&
       nowMs <= this.pendingSemiFireUntilMs;
     const stickTimedOut =
-      this.waitingForAimStick && nowMs - this.aimStickWaitStartMs >= 115;
+      this.waitingForAimStick && nowMs - this.aimStickWaitStartMs >= 40;
     const stickGateReady =
       !this.waitingForAimStick ||
       (nowMs >= this.firstShotDelayUntilMs && (this.aimSnapConverged || stickTimedOut));
@@ -15199,10 +15246,10 @@ export class BattleRoyaleEngine {
       this.camShoulderCurrent = THREE.MathUtils.damp(
         this.camShoulderCurrent,
         rightShoulderOffset,
-        60,
+        120,
         dt,
       );
-      this.camDistCurrent = THREE.MathUtils.damp(this.camDistCurrent, distance, 55, dt);
+      this.camDistCurrent = THREE.MathUtils.damp(this.camDistCurrent, distance, 110, dt);
     }
 
     _camTarget.set(
@@ -15214,8 +15261,8 @@ export class BattleRoyaleEngine {
     if (snapInstant) {
       this.camLookCurrent.copy(_camTarget);
     } else {
-      const xzAlpha = 1 - Math.exp(-65 * dt);
-      const yRate = this.stanceSnapTimer > 0 ? 90 : 60;
+      const xzAlpha = 1 - Math.exp(-95 * dt);
+      const yRate = this.stanceSnapTimer > 0 ? 220 : 95;
       const yAlpha = 1 - Math.exp(-yRate * dt);
       this.camLookCurrent.x = THREE.MathUtils.lerp(this.camLookCurrent.x, _camTarget.x, xzAlpha);
       this.camLookCurrent.z = THREE.MathUtils.lerp(this.camLookCurrent.z, _camTarget.z, xzAlpha);
@@ -15304,7 +15351,7 @@ export class BattleRoyaleEngine {
       if (snapInstant) {
         this.world.camera.fov = targetFov;
       } else {
-        this.world.camera.fov = THREE.MathUtils.damp(this.world.camera.fov, targetFov, 65, dt);
+        this.world.camera.fov = THREE.MathUtils.damp(this.world.camera.fov, targetFov, 140, dt);
       }
       this.world.camera.updateProjectionMatrix();
     }

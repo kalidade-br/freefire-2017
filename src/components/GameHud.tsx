@@ -3412,7 +3412,7 @@ export const GameHud: React.FC<GameHudProps> = ({
                       onPointerDown={(e) => {
                         e.stopPropagation();
                         e.preventDefault();
-                        input.setTouchAim(!hud.isAiming);
+                        input.toggleTouchAim();
                       }}
                       style={layoutStyle(hudLayout.aimBtn)}
                       className={`pointer-events-auto touch-none absolute z-20 w-12 h-12 rounded-full border-[1.5px] flex items-center justify-center shadow cursor-pointer ${

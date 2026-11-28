@@ -891,7 +891,7 @@ export class CharacterAnimator {
     this.combatUpperBlend = THREE.MathUtils.damp(
       this.combatUpperBlend,
       lockCombatUpper ? 1 : 0,
-      lockCombatUpper ? 210 : 120,
+      lockCombatUpper ? (input.isAiming ? 420 : 240) : 160,
       dt,
     );
     this.sprintCarryBlend = THREE.MathUtils.damp(
@@ -1031,7 +1031,7 @@ export class CharacterAnimator {
         if (input.isFiring || this.recoil > 0.25 || this.fireHold > 0.22) {
           this.playAdamClip(rig, 'Pistol_Shoot', 0.025, 1.35);
         } else if (input.isAiming || isCombatActive) {
-          this.playAdamClip(rig, 'Pistol_Aim_Neutral', 0.025, 1.0);
+          this.playAdamClip(rig, 'Pistol_Aim_Neutral', input.isAiming ? 0.005 : 0.025, 1.0);
         } else {
           // Use clean athletic Idle_Loop base so standing rifle/pistol ready pose looks natural (not frozen zombie pistol aim)
           this.playAdamClip(rig, 'Idle_Loop', 0.06, 1.0);
@@ -2419,7 +2419,7 @@ export class CharacterAnimator {
       }
     } else {
       const idleSway = (1 - strideBlend) * breath * 0.004 + swing * 0.006;
-      const twoHandJumpDamp = 90;
+      const twoHandJumpDamp = input.isAiming ? 260 : 110;
       const targetElbowR = isCrouchWeaponDown ? -0.70 : -0.38 - this.recoil * 0.12;
       const targetElbowL = isCrouchWeaponDown ? -0.80 : -0.52;
       rig.rightShoulder.rotation.x = THREE.MathUtils.damp(
