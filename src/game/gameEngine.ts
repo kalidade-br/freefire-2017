@@ -4296,11 +4296,10 @@ export class BattleRoyaleEngine {
     const ab = this.getActiveBounds();
     const dx = THREE.MathUtils.clamp(this.pos.x + fx * 1.45, ab.minX, ab.maxX);
     const dz = THREE.MathUtils.clamp(this.pos.z + fz * 1.45, ab.minZ, ab.maxZ);
-    const dy =
-      Math.max(
-        this.getDryMinFloorY(),
-        this.resolveFloorHeight(dx, dz, this.pos.y + 0.5),
-      ) + 0.04;
+    const dy = Math.max(
+      this.getDryMinFloorY(),
+      this.resolveFloorHeight(dx, dz, this.pos.y + 0.5),
+    );
     this.world.spawnDroppedLoot({
       ...partial,
       x: dx,
@@ -7941,9 +7940,14 @@ export class BattleRoyaleEngine {
       !this.isHoldingGrenade &&
       !punchBlockedThisFrame
     ) {
+      const weaponReadyToFireNow =
+        !this.isReloading &&
+        activeWeaponState.ammoInMag > 0 &&
+        nowFrameMs - this.slotLastShotTime[this.activeSlot] >= (activeDef?.fireRateMs ?? 0);
       const canStickPreShot =
         !this.wasFireDown &&
         assistAllowed &&
+        weaponReadyToFireNow &&
         !this.aimRelockBlockedUntilRelease;
       const snapCandidate = canStickPreShot
         ? this.lockedTargetId
@@ -8341,17 +8345,16 @@ export class BattleRoyaleEngine {
                 const pullAlpha = justStartedFiring ? 0.74 : 1 - Math.exp(-94 * dt);
                 this.yaw += deltaYaw0 * pullAlpha * yawBlendScale;
                 if (deferredPitchApplied) {
-                  this.pitch = THREE.MathUtils.clamp(
-                    THREE.MathUtils.lerp(this.pitch + rawPitchInput, startPitch, pullAlpha),
-                    -1.05,
-                    1.18,
-                  );
+                  const draggedPitch = this.pitch + rawPitchInput;
+                  const lerpedPitch = THREE.MathUtils.lerp(draggedPitch, startPitch, pullAlpha);
+                  const preservedPitch =
+                    rawPitchInput > 0.0008 ? Math.max(lerpedPitch, draggedPitch) : lerpedPitch;
+                  this.pitch = THREE.MathUtils.clamp(preservedPitch, -1.05, 1.18);
                 } else {
-                  this.pitch = THREE.MathUtils.clamp(
-                    THREE.MathUtils.lerp(this.pitch, startPitch, pullAlpha),
-                    -1.05,
-                    1.18,
-                  );
+                  const lerpedPitch = THREE.MathUtils.lerp(this.pitch, startPitch, pullAlpha);
+                  const preservedPitch =
+                    rawPitchInput > 0.0008 ? Math.max(lerpedPitch, this.pitch) : lerpedPitch;
+                  this.pitch = THREE.MathUtils.clamp(preservedPitch, -1.05, 1.18);
                 }
 
                 let remYaw = targetYaw0 - this.yaw;
@@ -8360,11 +8363,16 @@ export class BattleRoyaleEngine {
                 const remPitch = startPitch - this.pitch;
                 const tolYaw = Math.max(0.014, Math.min(0.044, 0.22 / Math.max(1.5, chestAim.horiz)));
                 const tolPitch = Math.max(0.018, Math.min(0.056, 0.28 / Math.max(1.5, chestAim.horiz)));
-                if (Math.abs(remYaw) <= tolYaw && Math.abs(remPitch) <= tolPitch) {
+                if (
+                  rawPitchInput > 0.003 ||
+                  (Math.abs(remYaw) <= tolYaw && Math.abs(remPitch) <= tolPitch)
+                ) {
                   if (!isActivelyPanningYaw) {
                     this.yaw += remYaw;
                   }
-                  this.pitch = THREE.MathUtils.clamp(startPitch, -1.05, 1.18);
+                  if (rawPitchInput <= 0.0008) {
+                    this.pitch = THREE.MathUtils.clamp(startPitch, -1.05, 1.18);
+                  }
                   this.aimSnapConverged = true;
                   justAimSnapped = true;
                 }
@@ -8383,7 +8391,7 @@ export class BattleRoyaleEngine {
               }
             } else {
               // Update dynamic zone with hysteresis (resting center = upper chest / low neck)
-              if (rawPitchInput > 0.00008) {
+              if (rawPitchInput > 0) {
                 if (zoneT >= 0.54) {
                   this.aimFocusZone = 'head';
                 } else if (zoneT >= 0.26 && this.aimFocusZone === 'chest') {
@@ -8451,7 +8459,7 @@ export class BattleRoyaleEngine {
                   38 * Math.max(0.35, gripStrength),
                   dt,
                 );
-              } else if (rawPitchInput > 0.00008) {
+              } else if (rawPitchInput > 0) {
                 this.capaClimbEffort = Math.min(
                   1.6,
                   this.capaClimbEffort + dt * 1.35 + rawPitchInput * 3.0,
@@ -8471,8 +8479,8 @@ export class BattleRoyaleEngine {
                   const scaledUp = rawPitchInput * climbScale * oneShotBoost * gripClimbMult;
                   const nextPitch = this.pitch + scaledUp;
                   this.pitch = THREE.MathUtils.clamp(
-                    nextPitch > headTopPitch && rawPitchInput < 0.028
-                      ? THREE.MathUtils.lerp(headPitch, nextPitch, 0.45)
+                    nextPitch > headTopPitch && rawPitchInput < 0.05
+                      ? THREE.MathUtils.lerp(headPitch, nextPitch, 0.52)
                       : nextPitch,
                     -1.05,
                     1.18,
@@ -8486,7 +8494,7 @@ export class BattleRoyaleEngine {
                   );
                 }
 
-                if (this.pitch > headTopPitch + 0.045 || rawPitchInput > 0.045) {
+                if (this.pitch > headTopPitch + 0.055 || rawPitchInput > 0.14) {
                   // Pulled deliberately past head — unstick until fire release
                   this.lockedTargetId = null;
                   this.aimRelockBlockedUntilRelease = true;
@@ -8524,15 +8532,12 @@ export class BattleRoyaleEngine {
                     : this.aimFocusZone === 'neck'
                       ? neckPitch
                       : upperChestPitch;
-                if (
-                  this.aimFocusZone === 'chest' &&
-                  this.pullingUpTimer > 0 &&
-                  this.pitch > upperChestPitch
-                ) {
+                if (this.pullingUpTimer > 0 && this.pitch >= zoneTargetPitch) {
+                  // Preserve upward capa drag between 60Hz touchmove samples (never pull back down)
                   this.pitch = THREE.MathUtils.clamp(
-                    THREE.MathUtils.damp(this.pitch, neckPitch, dampRate * 0.35, dt),
-                    upperChestPitch,
-                    headTopPitch + 0.048,
+                    this.pitch,
+                    zoneTargetPitch,
+                    headTopPitch + 0.055,
                   );
                 } else {
                   this.pitch = THREE.MathUtils.clamp(
@@ -9090,6 +9095,13 @@ export class BattleRoyaleEngine {
           this.fireActiveWeapon(activeWeaponState);
         }
       }
+    }
+    if (
+      this.waitingForAimStick &&
+      (stickTimedOut || (nowMs >= this.firstShotDelayUntilMs && this.aimSnapConverged))
+    ) {
+      this.waitingForAimStick = false;
+      this.firstShotDelayUntilMs = 0;
     }
     this.wasFireDown = this.input.getFireActive();
 

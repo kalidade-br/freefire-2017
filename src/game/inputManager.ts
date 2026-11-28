@@ -115,12 +115,15 @@ export class InputManager {
   private canvas: HTMLElement | null = null;
   private allowPointerLock = false;
   private controlMode: ControlMode = 'auto';
+  private touchHudActive = false;
+  private lastTouchTimestamp = 0;
   private onPauseCallback: (() => void) | null = null;
 
   constructor() {
     window.addEventListener('keydown', this.handleKeyDown);
     window.addEventListener('keyup', this.handleKeyUp);
     window.addEventListener('blur', this.handleBlur);
+    document.addEventListener('visibilitychange', this.handleVisibilityChange);
     document.addEventListener('pointerlockchange', this.handlePointerLockChange);
   }
 
@@ -178,8 +181,11 @@ export class InputManager {
   public attachCanvas(canvas: HTMLElement, onPause?: () => void): void {
     this.detachCanvas();
     this.canvas = canvas;
+    this.canvas.style.touchAction = 'none';
     this.onPauseCallback = onPause ?? null;
     canvas.addEventListener('mousedown', this.handleMouseDown);
+    canvas.addEventListener('touchstart', this.handleCanvasTouchStart, { passive: true });
+    canvas.addEventListener('pointerdown', this.handleCanvasPointerDown);
     canvas.addEventListener('wheel', this.handleWheel, { passive: true });
     window.addEventListener('mouseup', this.handleMouseUp);
     window.addEventListener('mousemove', this.handleMouseMove);
@@ -189,6 +195,8 @@ export class InputManager {
   public detachCanvas(): void {
     if (this.canvas) {
       this.canvas.removeEventListener('mousedown', this.handleMouseDown);
+      this.canvas.removeEventListener('touchstart', this.handleCanvasTouchStart);
+      this.canvas.removeEventListener('pointerdown', this.handleCanvasPointerDown);
       this.canvas.removeEventListener('wheel', this.handleWheel);
       this.canvas.removeEventListener('contextmenu', this.handleContextMenu);
     }
@@ -197,16 +205,36 @@ export class InputManager {
     this.canvas = null;
   }
 
+  public setTouchHudActive(active: boolean): void {
+    this.touchHudActive = active;
+    if (active && document.pointerLockElement === this.canvas) {
+      try {
+        document.exitPointerLock?.();
+      } catch {
+        // ignore
+      }
+    }
+  }
+
+  public markTouchActivity(): void {
+    this.lastTouchTimestamp = performance.now();
+    this.isDraggingMouse = false;
+  }
+
   public setGameplayActive(active: boolean): void {
     this.allowPointerLock = active;
     if (!active) {
       this.cancelAllMacros();
       this.isFiring = false;
       this.touchFire = false;
+      this.fireTapPressed = false;
       this.isAiming = false;
       this.isAimToggled = false;
       this.touchAim = false;
+      this.touchSprint = false;
       this.touchAutoSprint = false;
+      this.touchMoveX = 0;
+      this.touchMoveY = 0;
       this.isDraggingMouse = false;
       this.lastFreeMoveX = null;
       this.lastFreeMoveY = null;
@@ -222,7 +250,9 @@ export class InputManager {
       !this.allowPointerLock ||
       !this.canvas ||
       this.mouseSuspended ||
-      this.controlMode === 'mobile'
+      this.controlMode === 'mobile' ||
+      this.touchHudActive ||
+      performance.now() - this.lastTouchTimestamp < 2000
     ) {
       return;
     }
@@ -802,6 +832,22 @@ export class InputManager {
     this.triggerReleaseForCode(e.code);
   };
 
+  private handleVisibilityChange = (): void => {
+    if (document.hidden) {
+      this.handleBlur();
+    }
+  };
+
+  private handleCanvasTouchStart = (): void => {
+    this.markTouchActivity();
+  };
+
+  private handleCanvasPointerDown = (e: PointerEvent): void => {
+    if (e.pointerType !== 'mouse') {
+      this.markTouchActivity();
+    }
+  };
+
   private handleBlur = (): void => {
     this.keys.clear();
     this.activeCodes.clear();
@@ -815,6 +861,7 @@ export class InputManager {
     this.fireTapPressed = false;
     this.touchAim = false;
     this.touchSprint = false;
+    this.touchAutoSprint = false;
     this.touchMoveX = 0;
     this.touchMoveY = 0;
   };
@@ -831,6 +878,13 @@ export class InputManager {
 
   private handleMouseDown = (e: MouseEvent): void => {
     if (this.isRebinding) return;
+    if (
+      this.touchHudActive ||
+      this.controlMode === 'mobile' ||
+      performance.now() - this.lastTouchTimestamp < 1200
+    ) {
+      return;
+    }
     if (this.allowPointerLock && !this.pointerLocked && !this.mouseSuspended) {
       this.requestLock();
     }
@@ -859,6 +913,15 @@ export class InputManager {
 
   private handleMouseMove = (e: MouseEvent): void => {
     if (this.isRebinding || this.mouseSuspended) return;
+    if (
+      !this.pointerLocked &&
+      (this.touchHudActive ||
+        this.controlMode === 'mobile' ||
+        performance.now() - this.lastTouchTimestamp < 1200)
+    ) {
+      this.isDraggingMouse = false;
+      return;
+    }
 
     const lookScale = this.ggMousePro.enabled ? this.ggMousePro.aimDragBoost : 1;
 
@@ -939,6 +1002,7 @@ export class InputManager {
     window.removeEventListener('keydown', this.handleKeyDown);
     window.removeEventListener('keyup', this.handleKeyUp);
     window.removeEventListener('blur', this.handleBlur);
+    document.removeEventListener('visibilitychange', this.handleVisibilityChange);
     document.removeEventListener('pointerlockchange', this.handlePointerLockChange);
   }
 }

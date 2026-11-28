@@ -1529,6 +1529,51 @@ export function createIslandWorld(
   cloudInst.instanceMatrix.needsUpdate = true;
   scene.add(cloudInst);
 
+  // Map-wide falling snowflakes (disabled on Low/Suave, active on Medium/Padrão -> full on High/Ultra)
+  const MAX_SNOW_FLAKES = 1800;
+  const SNOW_SPAN_X = 64;
+  const SNOW_SPAN_Z = 64;
+  const SNOW_SPAN_Y = 26;
+  const snowPositions = new Float32Array(MAX_SNOW_FLAKES * 3);
+  const snowParams = new Float32Array(MAX_SNOW_FLAKES * 3); // [fallSpeed, swayPhase, swayAmp]
+  for (let i = 0; i < MAX_SNOW_FLAKES; i++) {
+    const h1 = Math.sin(i * 12.9898 + 1.23) * 43758.5453;
+    const h2 = Math.sin(i * 78.233 + 4.56) * 43758.5453;
+    const h3 = Math.sin(i * 39.425 + 7.89) * 43758.5453;
+    const r1 = h1 - Math.floor(h1);
+    const r2 = h2 - Math.floor(h2);
+    const r3 = h3 - Math.floor(h3);
+    const i3 = i * 3;
+    snowPositions[i3] = (r1 - 0.5) * SNOW_SPAN_X;
+    snowPositions[i3 + 1] = r2 * SNOW_SPAN_Y - 7;
+    snowPositions[i3 + 2] = (r3 - 0.5) * SNOW_SPAN_Z;
+    snowParams[i3] = 2.4 + ((i % 9) * 0.28);
+    snowParams[i3 + 1] = r1 * Math.PI * 2;
+    snowParams[i3 + 2] = 0.45 + (r3 * 0.95);
+  }
+  const snowGeo = new THREE.BufferGeometry();
+  const snowPosAttr = new THREE.BufferAttribute(snowPositions, 3);
+  snowPosAttr.setUsage(THREE.DynamicDrawUsage);
+  snowGeo.setAttribute('position', snowPosAttr);
+  snowGeo.setDrawRange(0, 0);
+  const snowMat = new THREE.PointsMaterial({
+    map: textures.snowflake,
+    color: 0xf4f9ff,
+    size: 0.28,
+    sizeAttenuation: true,
+    transparent: true,
+    opacity: 0.85,
+    depthWrite: false,
+    depthTest: true,
+    fog: true,
+  });
+  const snowPoints = new THREE.Points(snowGeo, snowMat);
+  snowPoints.frustumCulled = false;
+  snowPoints.renderOrder = 2;
+  snowPoints.visible = false;
+  let snowActiveCount = 0;
+  scene.add(snowPoints);
+
   // Classic Free Fire 2017 Bright Vibrant Daylight (Zero Dynamic Shadows)
   const hemi = new THREE.HemisphereLight(0xc2ebff, 0x99b856, 1.48);
   scene.add(hemi);
@@ -1761,8 +1806,12 @@ export function createIslandWorld(
     transparent: true,
     opacity: 0.24,
     depthWrite: false,
+    polygonOffset: true,
+    polygonOffsetFactor: -2,
+    polygonOffsetUnits: -2,
     color: 0xffffff,
   });
+  const lootBoundsBox = new THREE.Box3();
 
   const ammoCrateGeo = new THREE.BoxGeometry(0.32, 0.11, 0.22);
   const ammoStripGeo = new THREE.BoxGeometry(0.11, 0.116, 0.224);
@@ -1856,11 +1905,14 @@ export function createIslandWorld(
   ): LootVisual => {
     const g = new THREE.Group();
     const ly = ld.yOverride !== undefined ? ld.yOverride : groundHeightAt(ld.x, ld.z);
-    const yLift =
-      ld.kind === 'deathbox' ? 0.21 : ld.kind === 'weapon' ? 0.34 : ld.kind === 'vest' || ld.kind === 'backpack' ? 0.30 : 0.24;
-    g.position.set(ld.x, ly + yLift, ld.z);
+    g.position.set(ld.x, ly, ld.z);
+
+    const yawSeed = Math.sin(ld.x * 12.9898 + ld.z * 78.233 + ld.id.length * 37.719) * 43758.5453;
+    const rand01 = yawSeed - Math.floor(yawSeed);
+    const groundYaw = rand01 * Math.PI * 2;
 
     const itemRoot = new THREE.Group();
+    itemRoot.rotation.y = groundYaw;
 
     if (ld.kind === 'weapon' && ld.weaponId) {
       const gun = weaponPrototypes[ld.weaponId].clone();
@@ -1871,7 +1923,8 @@ export function createIslandWorld(
             ? 1.15
             : 1.32;
       gun.scale.setScalar(wScale);
-      gun.rotation.set(0, 0, 0.14);
+      // Lay weapon flat on its side on the ground like Free Fire
+      gun.rotation.set(0, 0, rand01 > 0.5 ? Math.PI / 2 : -Math.PI / 2);
       itemRoot.add(gun);
     } else if (ld.kind === 'ammo') {
       const isShotgunAmmo = (ld.ammoAmount ?? 30) <= 20;
@@ -1881,6 +1934,7 @@ export function createIslandWorld(
       itemRoot.add(crate, strip);
     } else if (ld.kind === 'coin') {
       const coin = new THREE.Mesh(lootCoinGeo, matGoldTrim);
+      coin.rotation.z = Math.PI / 2;
       itemRoot.add(coin);
     } else if (ld.kind === 'medkit') {
       const box = new THREE.Mesh(medCaseGeo, matMedOlive);
@@ -1907,6 +1961,7 @@ export function createIslandWorld(
       const armorMat = armorMatByLevel[ld.level ?? 1] ?? armorMatByLevel[1];
       const vestAsset = createVestGeometryGroup(armorMat);
       vestAsset.scale.setScalar(1.15);
+      vestAsset.rotation.x = -Math.PI / 2;
       itemRoot.add(vestAsset);
     } else if (ld.kind === 'helmet') {
       const armorMat = armorMatByLevel[ld.level ?? 1] ?? armorMatByLevel[1];
@@ -1920,6 +1975,7 @@ export function createIslandWorld(
       const armorMat = armorMatByLevel[ld.level ?? 2] ?? armorMatByLevel[2];
       const packAsset = createBackpackGeometryGroup(armorMat, matDarkMetal);
       packAsset.scale.setScalar(1.15);
+      packAsset.rotation.x = Math.PI / 2;
       itemRoot.add(packAsset);
     } else if (ld.kind === 'scope') {
       const tube = new THREE.Mesh(scopeTubeGeo, matDarkMetal);
@@ -1931,18 +1987,25 @@ export function createIslandWorld(
       itemRoot.add(tube, bell, lens);
     } else if (ld.kind === 'attachment') {
       if (ld.attachmentKind === 'grip') {
+        const gripGroup = new THREE.Group();
         const grip = new THREE.Mesh(attGripGeo, matDarkMetal);
         const rail = new THREE.Mesh(medHandleGeo, matGoldTrim);
         rail.position.y = 0.11;
-        itemRoot.add(grip, rail);
+        gripGroup.add(grip, rail);
+        gripGroup.rotation.x = Math.PI / 2;
+        itemRoot.add(gripGroup);
       } else if (ld.attachmentKind === 'ext_mag') {
+        const magGroup = new THREE.Group();
         const mag = new THREE.Mesh(attMagGeo, matDarkMetal);
         mag.rotation.z = -0.18;
         const base = new THREE.Mesh(medHandleGeo, matGoldTrim);
         base.position.set(0.02, -0.13, 0);
-        itemRoot.add(mag, base);
+        magGroup.add(mag, base);
+        magGroup.rotation.x = Math.PI / 2;
+        itemRoot.add(magGroup);
       } else if (ld.attachmentKind === 'stock') {
         const st = new THREE.Mesh(attStockGeo, matDarkMetal);
+        st.rotation.z = Math.PI / 2;
         itemRoot.add(st);
       } else if (ld.attachmentKind === 'compensator') {
         const body = new THREE.Mesh(attCylGeo, matDarkMetal);
@@ -1981,9 +2044,16 @@ export function createIslandWorld(
       itemRoot.add(crate, trim);
     }
 
-    // Stationary ground item with subtle, lightweight faint white glow disc underneath
+    // Snap item bottom flush onto floor surface (zero floating / zero clipping)
+    itemRoot.updateMatrixWorld(true);
+    lootBoundsBox.setFromObject(itemRoot);
+    if (Number.isFinite(lootBoundsBox.min.y)) {
+      itemRoot.position.y = -lootBoundsBox.min.y + 0.005;
+    }
+
+    // Stationary ground item with subtle faint white glow disc flush on the floor
     const glowSpot = new THREE.Mesh(lootGlowGeo, lootGlowMat);
-    glowSpot.position.y = -yLift + 0.03;
+    glowSpot.position.y = 0.012;
     glowSpot.renderOrder = 1;
     g.add(glowSpot, itemRoot);
     scene.add(g);
@@ -2372,6 +2442,9 @@ export function createIslandWorld(
         });
       };
 
+      const sampleSpotFloorY = (lx: number, lz: number, refY: number): number =>
+        bermudaCollisionGrid.sampleFloorHeight(lx, lz, refY + 1.1, bermudaGroundAt(lx, lz));
+
       for (let i = 0; i < spots.length; i++) {
         const s = spots[i];
         const kind: MinimapBuilding['kind'] =
@@ -2403,12 +2476,13 @@ export function createIslandWorld(
         });
 
         // 1st-floor weapon + gear + healing/utility/coins
-        const floorY = s.groundY + 0.12;
+        const wX = s.x + Math.min(2.2, s.w * 0.16);
+        const wZ = s.z - Math.min(2.2, s.d * 0.16);
         const wId = interiorWeapons[i % interiorWeapons.length];
         pushBermudaLoot({
-          x: s.x + Math.min(2.2, s.w * 0.16),
-          z: s.z - Math.min(2.2, s.d * 0.16),
-          yOverride: floorY,
+          x: wX,
+          z: wZ,
+          yOverride: sampleSpotFloorY(wX, wZ, s.groundY),
           kind: 'weapon',
           weaponId: wId,
           label:
@@ -2431,10 +2505,12 @@ export function createIslandWorld(
 
         const lvl = (((i % 3) + 1) as 1 | 2 | 3);
         const gearMod = i % 3;
+        const gX = s.x - Math.min(2.0, s.w * 0.15);
+        const gZ = s.z + Math.min(2.0, s.d * 0.15);
         pushBermudaLoot({
-          x: s.x - Math.min(2.0, s.w * 0.15),
-          z: s.z + Math.min(2.0, s.d * 0.15),
-          yOverride: floorY,
+          x: gX,
+          z: gZ,
+          yOverride: sampleSpotFloorY(gX, gZ, s.groundY),
           kind: gearMod === 0 ? 'vest' : gearMod === 1 ? 'helmet' : 'backpack',
           level: gearMod === 2 && lvl === 1 ? 2 : lvl,
           label:
@@ -2445,21 +2521,24 @@ export function createIslandWorld(
                 : `Mochila Nível ${lvl === 1 ? 2 : lvl}`,
         });
 
+        const uX = s.x + Math.min(1.6, s.w * 0.12);
+        const uZ = s.z + Math.min(1.8, s.d * 0.14);
+        const uFloorY = sampleSpotFloorY(uX, uZ, s.groundY);
         if (i % 2 === 0) {
           const isSmall = i % 4 === 2;
           pushBermudaLoot({
-            x: s.x + Math.min(1.6, s.w * 0.12),
-            z: s.z + Math.min(1.8, s.d * 0.14),
-            yOverride: floorY,
+            x: uX,
+            z: uZ,
+            yOverride: uFloorY,
             kind: isSmall ? 'smallkit' : 'medkit',
             label: isSmall ? 'Kit Pequeno (+35 HP)' : 'Kit Médico (+75 HP)',
           });
         } else {
           const att = interiorAttachments[i % interiorAttachments.length];
           pushBermudaLoot({
-            x: s.x + Math.min(1.6, s.w * 0.12),
-            z: s.z + Math.min(1.8, s.d * 0.14),
-            yOverride: floorY,
+            x: uX,
+            z: uZ,
+            yOverride: uFloorY,
             kind: 'attachment',
             attachmentKind: att,
             label:
@@ -2475,13 +2554,14 @@ export function createIslandWorld(
           });
         }
 
+        const cFloorY = sampleSpotFloorY(s.x, s.z, s.groundY);
         const mod4 = i % 4;
         if (mod4 === 0) {
           const sc = interiorScopes[i % interiorScopes.length];
           pushBermudaLoot({
             x: s.x,
             z: s.z,
-            yOverride: floorY,
+            yOverride: cFloorY,
             kind: 'scope',
             scopeType: sc,
             label: `Mira ${sc.toUpperCase()}`,
@@ -2490,7 +2570,7 @@ export function createIslandWorld(
           pushBermudaLoot({
             x: s.x,
             z: s.z,
-            yOverride: floorY,
+            yOverride: cFloorY,
             kind: 'gloo',
             glooAmount: 2,
             label: 'Parede de Gelo x2',
@@ -2499,7 +2579,7 @@ export function createIslandWorld(
           pushBermudaLoot({
             x: s.x,
             z: s.z,
-            yOverride: floorY,
+            yOverride: cFloorY,
             kind: 'grenade',
             grenadeAmount: 2,
             label: 'Granada Explosiva x2',
@@ -2508,17 +2588,19 @@ export function createIslandWorld(
           pushBermudaLoot({
             x: s.x,
             z: s.z,
-            yOverride: floorY,
+            yOverride: cFloorY,
             kind: 'ammo',
             ammoAmount: 45,
             label: 'Munição +45',
           });
         }
 
+        const coinX = s.x - Math.min(1.8, s.w * 0.14);
+        const coinZ = s.z - Math.min(1.8, s.d * 0.14);
         pushBermudaLoot({
-          x: s.x - Math.min(1.8, s.w * 0.14),
-          z: s.z - Math.min(1.8, s.d * 0.14),
-          yOverride: floorY,
+          x: coinX,
+          z: coinZ,
+          yOverride: sampleSpotFloorY(coinX, coinZ, s.groundY),
           kind: 'coin',
           coinAmount: i % 3 === 0 ? 200 : 100,
           label: i % 3 === 0 ? '200 Moedas FF' : '100 Moedas FF',
@@ -2526,12 +2608,11 @@ export function createIslandWorld(
 
         // 2nd floor tactical loot when building has upper story
         if (s.secondFloorY !== null) {
-          const upperY = s.secondFloorY + 0.12;
           const upWeapon = interiorWeapons[(i + 3) % interiorWeapons.length];
           pushBermudaLoot({
             x: s.x + 1.1,
             z: s.z + 1.1,
-            yOverride: upperY,
+            yOverride: sampleSpotFloorY(s.x + 1.1, s.z + 1.1, s.secondFloorY),
             kind: 'weapon',
             weaponId: upWeapon,
             label: WEAPONS[upWeapon].name,
@@ -2539,7 +2620,7 @@ export function createIslandWorld(
           pushBermudaLoot({
             x: s.x - 1.1,
             z: s.z - 1.1,
-            yOverride: upperY,
+            yOverride: sampleSpotFloorY(s.x - 1.1, s.z - 1.1, s.secondFloorY),
             kind: i % 2 === 0 ? 'vest' : 'scope',
             level: 3,
             scopeType: '4x',
@@ -2558,7 +2639,7 @@ export function createIslandWorld(
         pushBermudaLoot({
           x: dry.x + 3.2,
           z: dry.z + 2.4,
-          yOverride: bermudaGroundAt(dry.x + 3.2, dry.z + 2.4) + 0.12,
+          yOverride: bermudaGroundAt(dry.x + 3.2, dry.z + 2.4),
           kind: 'weapon',
           weaponId: poiW,
           label: WEAPONS[poiW].name,
@@ -2566,7 +2647,7 @@ export function createIslandWorld(
         pushBermudaLoot({
           x: dry.x - 3.4,
           z: dry.z + 3.0,
-          yOverride: bermudaGroundAt(dry.x - 3.4, dry.z + 3.0) + 0.12,
+          yOverride: bermudaGroundAt(dry.x - 3.4, dry.z + 3.0),
           kind: 'ammo',
           ammoAmount: 45,
           label: 'Munição +45',
@@ -2574,7 +2655,7 @@ export function createIslandWorld(
         pushBermudaLoot({
           x: dry.x + 2.0,
           z: dry.z - 3.6,
-          yOverride: bermudaGroundAt(dry.x + 2.0, dry.z - 3.6) + 0.12,
+          yOverride: bermudaGroundAt(dry.x + 2.0, dry.z - 3.6),
           kind: i % 2 === 0 ? 'medkit' : 'gloo',
           glooAmount: 2,
           label: i % 2 === 0 ? 'Kit Médico (+75 HP)' : 'Parede de Gelo x2',
@@ -2914,6 +2995,24 @@ export function createIslandWorld(
       cloudMat.opacity = 0.82;
     }
 
+    if (quality === 'low') {
+      snowActiveCount = 0;
+      snowPoints.visible = false;
+      snowGeo.setDrawRange(0, 0);
+    } else if (quality === 'medium') {
+      snowActiveCount = 720;
+      snowGeo.setDrawRange(0, snowActiveCount);
+      snowMat.size = 0.25;
+      snowMat.opacity = 0.74;
+      snowPoints.visible = true;
+    } else {
+      snowActiveCount = MAX_SNOW_FLAKES;
+      snowGeo.setDrawRange(0, snowActiveCount);
+      snowMat.size = 0.30;
+      snowMat.opacity = 0.88;
+      snowPoints.visible = true;
+    }
+
     syncAttachedModelsRealism();
 
     fog.near = baseFogNear * adaptiveDrawScale;
@@ -2964,7 +3063,6 @@ export function createIslandWorld(
     const cz = camPos ? camPos.z : 0;
     const cy = camPos ? camPos.y : 0;
     skyDome.position.set(cx, 0, cz);
-    const animMaxSq = 16 * 16;
 
     const fwdLen =
       camFwdX !== undefined && camFwdZ !== undefined ? Math.hypot(camFwdX, camFwdZ) : 0;
@@ -3077,15 +3175,50 @@ export function createIslandWorld(
         if (l.mesh.visible !== vis) {
           l.mesh.visible = vis;
         }
-        if (!vis) continue;
-        const dx = l.data.x - cx;
-        const dz = l.data.z - cz;
-        if (dx * dx + dz * dz > animMaxSq) continue;
-      }
-      if (l.data.kind !== 'deathbox') {
-        l.mesh.children[0].rotation.y = elapsed * 1.8 + i;
       }
     }
+
+    if (snowPoints.visible && snowActiveCount > 0) {
+      const snowDt = Math.min(dt, 0.05);
+      const halfX = SNOW_SPAN_X * 0.5;
+      const halfZ = SNOW_SPAN_Z * 0.5;
+      const minY = cy - 7;
+      const maxY = minY + SNOW_SPAN_Y;
+      const windX = 0.85 + Math.sin(elapsed * 0.18) * 0.45;
+      const windZ = 0.35 + Math.cos(elapsed * 0.14) * 0.35;
+
+      for (let i = 0; i < snowActiveCount; i++) {
+        const i3 = i * 3;
+        const speed = snowParams[i3];
+        const phase = snowParams[i3 + 1];
+        const amp = snowParams[i3 + 2];
+
+        let x = snowPositions[i3] + (windX + Math.sin(elapsed * 1.45 + phase) * amp) * snowDt;
+        let y = snowPositions[i3 + 1] - speed * snowDt;
+        let z =
+          snowPositions[i3 + 2] +
+          (windZ + Math.cos(elapsed * 1.15 + phase * 1.3) * amp * 0.75) * snowDt;
+
+        const dx = x - cx;
+        if (dx < -halfX || dx > halfX) {
+          x = cx + ((((dx + halfX) % SNOW_SPAN_X) + SNOW_SPAN_X) % SNOW_SPAN_X) - halfX;
+        }
+        const dy = y - minY;
+        if (dy < 0 || y > maxY) {
+          y = minY + (((dy % SNOW_SPAN_Y) + SNOW_SPAN_Y) % SNOW_SPAN_Y);
+        }
+        const dz = z - cz;
+        if (dz < -halfZ || dz > halfZ) {
+          z = cz + ((((dz + halfZ) % SNOW_SPAN_Z) + SNOW_SPAN_Z) % SNOW_SPAN_Z) - halfZ;
+        }
+
+        snowPositions[i3] = x;
+        snowPositions[i3 + 1] = y;
+        snowPositions[i3 + 2] = z;
+      }
+      snowPosAttr.needsUpdate = true;
+    }
+
     for (let i = 0; i < targets.length; i++) {
       const t = targets[i];
       if (t.hitFlash > 0) {
@@ -3134,6 +3267,9 @@ export function createIslandWorld(
         }
       }
     });
+    snowGeo.dispose();
+    snowMat.dispose();
+    lootGlowTex.dispose();
   };
 
   const resetVehicles = () => {

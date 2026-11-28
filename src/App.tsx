@@ -1573,8 +1573,21 @@ export default function App() {
     gameState === GameState.PARACHUTE ||
     gameState === GameState.PLAYING;
 
+  const lockTouchSurface =
+    inGameplayHud &&
+    !isPaused &&
+    !isBackpackOpen &&
+    !isShopOpen &&
+    !showSettingsModal &&
+    !showHudEditor &&
+    !showGgMacroModal;
+
   return (
-    <div className="relative w-screen h-screen overflow-hidden bg-black">
+    <div
+      className={`relative w-screen h-screen overflow-hidden bg-black ${
+        lockTouchSurface ? 'touch-none select-none' : ''
+      }`}
+    >
       {/* Fullscreen Winterlands Christmas Lobby Backdrop behind transparent 3D character canvas */}
       {gameState === GameState.LOBBY && (
         <div className="fixed inset-0 z-0 pointer-events-none overflow-hidden bg-[#1e2c3a]">
@@ -1596,7 +1609,7 @@ export default function App() {
       {/* Isolated WebGL Canvas Mount */}
       <div
         ref={canvasMountRef}
-        className="absolute inset-0 z-10 w-full h-full"
+        className="absolute inset-0 z-10 w-full h-full touch-none"
       />
 
       {/* 1. BOOT & 2. LOADING */}

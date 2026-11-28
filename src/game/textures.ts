@@ -48,6 +48,7 @@ export interface ProceduralTextureSet {
   containerRust: THREE.CanvasTexture;
   camoParachute: THREE.CanvasTexture;
   contactShadow: THREE.CanvasTexture;
+  snowflake: THREE.CanvasTexture;
   applyQuality: (level: TextureQuality, maxAniso?: number) => void;
   dispose: () => void;
 }
@@ -378,6 +379,49 @@ export function createProceduralTextures(
   contactShadow.anisotropy = 1;
   contactShadow.needsUpdate = true;
 
+  // 9. Procedural 6-Pointed Snowflake Sprite (64x64)
+  const [snowC, snowCtx] = makeCanvas(64);
+  snowCtx.clearRect(0, 0, 64, 64);
+  const snowGlow = snowCtx.createRadialGradient(32, 32, 2, 32, 32, 28);
+  snowGlow.addColorStop(0, 'rgba(255, 255, 255, 0.96)');
+  snowGlow.addColorStop(0.35, 'rgba(240, 249, 255, 0.68)');
+  snowGlow.addColorStop(0.7, 'rgba(219, 234, 254, 0.22)');
+  snowGlow.addColorStop(1, 'rgba(255, 255, 255, 0)');
+  snowCtx.fillStyle = snowGlow;
+  snowCtx.fillRect(0, 0, 64, 64);
+
+  snowCtx.save();
+  snowCtx.translate(32, 32);
+  snowCtx.strokeStyle = 'rgba(255, 255, 255, 0.92)';
+  snowCtx.lineCap = 'round';
+  for (let arm = 0; arm < 6; arm++) {
+    snowCtx.save();
+    snowCtx.rotate((arm * Math.PI) / 3);
+    snowCtx.lineWidth = 2.1;
+    snowCtx.beginPath();
+    snowCtx.moveTo(0, 0);
+    snowCtx.lineTo(0, -21);
+    snowCtx.stroke();
+    snowCtx.lineWidth = 1.4;
+    snowCtx.beginPath();
+    snowCtx.moveTo(0, -10);
+    snowCtx.lineTo(-5, -15);
+    snowCtx.moveTo(0, -10);
+    snowCtx.lineTo(5, -15);
+    snowCtx.moveTo(0, -16);
+    snowCtx.lineTo(-3.5, -19.5);
+    snowCtx.moveTo(0, -16);
+    snowCtx.lineTo(3.5, -19.5);
+    snowCtx.stroke();
+    snowCtx.restore();
+  }
+  snowCtx.restore();
+
+  const snowflake = new THREE.CanvasTexture(snowC);
+  snowflake.colorSpace = THREE.SRGBColorSpace;
+  snowflake.anisotropy = 1;
+  snowflake.needsUpdate = true;
+
   const allTextures: THREE.CanvasTexture[] = [
     grass,
     foliage,
@@ -452,10 +496,12 @@ export function createProceduralTextures(
     containerRust,
     camoParachute,
     contactShadow,
+    snowflake,
     applyQuality,
     dispose: () => {
       allTextures.forEach((t) => t.dispose());
       contactShadow.dispose();
+      snowflake.dispose();
     },
   };
 }
