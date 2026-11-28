@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { preloadAdamAssets } from './adamAssets';
 import { preloadSkinBundles, subscribeSkinBundles } from './skinBundles';
 import { BERMUDA_GLB_WATER_Y, preloadExternalWorldAssets } from './externalAssets';
@@ -15,6 +16,7 @@ import {
 } from './glooBuilder';
 import { InputManager } from './inputManager';
 import { createLobbyScene, LobbySceneHandle } from './lobbyScene';
+import { applyMaterialRealism } from './materialOptimizer';
 import { multiplayerClient, MultiplayerServerEvent } from './multiplayerClient';
 import { GameStateMachine } from './stateMachine';
 import { createProceduralTextures, ProceduralTextureSet } from './textures';
@@ -73,7 +75,10 @@ import {
   WorldObbCollider,
 } from './types';
 import {
+  defaultRealisticCharactersForQuality,
+  defaultRealisticWorldForQuality,
   defaultResolutionForQuality,
+  defaultShadowForQuality,
   defaultTextureForQuality,
   isMobileHardware,
 } from './storage';
@@ -480,6 +485,7 @@ export class BattleRoyaleEngine {
   private lastSunSnapX = Number.NaN;
   private lastSunSnapZ = Number.NaN;
 
+  private envMapTexture: THREE.Texture | null = null;
   private glooAssets!: GlooVariantAssets;
   private glooPreviewMesh!: THREE.Mesh;
   private dynamicGlooPlatforms: WalkablePlatform[] = [];
@@ -874,14 +880,14 @@ export class BattleRoyaleEngine {
     this.renderer.toneMapping = THREE.NoToneMapping;
     this.renderer.toneMappingExposure = 1.0;
     this.renderer.shadowMap.enabled = false;
-    this.applyQualitySettings(initialSettings);
     this.renderer.setSize(container.clientWidth || window.innerWidth, container.clientHeight || window.innerHeight);
     this.renderer.domElement.addEventListener('webglcontextlost', this.onWebGLContextLost);
     this.renderer.domElement.addEventListener('webglcontextrestored', this.onWebGLContextRestored);
     container.appendChild(this.renderer.domElement);
 
-    // 3. Classic mobile procedural textures & scenes (anisotropy = 1, zero IBL)
-    const maxAniso = 1;
+    const maxAniso = this.isSoftwareGl
+      ? 1
+      : Math.min(16, Math.max(1, this.renderer.capabilities.getMaxAnisotropy?.() || 1));
     this.textures = createProceduralTextures(maxAniso);
     this.glooSkin = initialChar.glooSkin === 'ffwc' ? 'ffwc' : 'classic';
     this.glooAssets = createGlooVariantAssets(maxAniso);
@@ -898,7 +904,6 @@ export class BattleRoyaleEngine {
     this.lobbyScene.characterAnchor.add(this.lobbyRig.root);
 
     this.world = createIslandWorld(this.textures);
-    this.applyQualitySettings(initialSettings);
     for (let i = 0; i < this.world.targets.length; i++) {
       this.targetById.set(this.world.targets[i].id, this.world.targets[i]);
     }
@@ -980,6 +985,8 @@ export class BattleRoyaleEngine {
     this.healRingMesh.visible = false;
     this.world.scene.add(this.healRingMesh);
 
+    this.applyQualitySettings(initialSettings);
+
     if (!this.isSoftwareGl) {
       this.renderer.compile(this.lobbyScene.scene, this.lobbyScene.camera);
     }
@@ -1047,11 +1054,28 @@ export class BattleRoyaleEngine {
     this.startLoop();
   }
 
-  private createSafeRenderer(_initialSettings: GameSettings): {
+  private createSafeRenderer(initialSettings: GameSettings): {
     renderer: THREE.WebGLRenderer;
     isSoftwareGl: boolean;
   } {
+    const mobile = isMobileHardware();
+    const preferHighPrecision =
+      !mobile ||
+      initialSettings.quality === 'high' ||
+      Boolean(initialSettings.realisticCharacters || initialSettings.realisticWorld);
+    const preferMsaa =
+      !mobile &&
+      (initialSettings.quality !== 'low' ||
+        Boolean(initialSettings.realisticCharacters || initialSettings.realisticWorld));
+
     const attempts: THREE.WebGLRendererParameters[] = [
+      {
+        antialias: preferMsaa,
+        powerPreference: 'high-performance',
+        precision: preferHighPrecision ? 'highp' : 'mediump',
+        stencil: false,
+        alpha: true,
+      },
       {
         antialias: false,
         powerPreference: 'high-performance',
@@ -1192,6 +1216,103 @@ export class BattleRoyaleEngine {
     return dot >= dist * 0.14;
   }
 
+  private ensureEnvMapTexture(): THREE.Texture | null {
+    if (this.isSoftwareGl || this.contextLost) return null;
+    if (this.envMapTexture) return this.envMapTexture;
+    try {
+      const pmrem = new THREE.PMREMGenerator(this.renderer);
+      pmrem.compileEquirectangularShader();
+      const roomEnv = new RoomEnvironment();
+      const rt = pmrem.fromScene(roomEnv, 0.04);
+      this.envMapTexture = rt.texture;
+      roomEnv.dispose();
+      pmrem.dispose();
+    } catch {
+      this.envMapTexture = null;
+    }
+    return this.envMapTexture;
+  }
+
+  private getResolvedAnisotropy(texLevel: GameSettings['textureQuality']): number {
+    if (this.isSoftwareGl) return 1;
+    const capAniso = Math.max(1, this.renderer.capabilities.getMaxAnisotropy?.() || 1);
+    if (texLevel === 'low') return 1;
+    if (texLevel === 'medium') return Math.min(4, capAniso);
+    if (texLevel === 'high') return Math.min(8, capAniso);
+    return Math.min(16, capAniso);
+  }
+
+  private syncDynamicEntitiesRealism(): void {
+    const quality = this.settings.quality;
+    const texLevel = this.settings.textureQuality ?? defaultTextureForQuality(quality);
+    const shadowLevel = this.settings.shadowQuality ?? defaultShadowForQuality(quality);
+    const enableShadows = !this.isSoftwareGl && shadowLevel !== 'off';
+    const resolvedAniso = this.getResolvedAnisotropy(texLevel);
+    const realisticChars =
+      this.settings.realisticCharacters ?? defaultRealisticCharactersForQuality(quality);
+    const realisticWorld =
+      this.settings.realisticWorld ?? defaultRealisticWorldForQuality(quality);
+    const charEnvScale = realisticChars && !this.isSoftwareGl ? 1.0 : 0;
+    const worldEnvScale = realisticWorld && !this.isSoftwareGl ? 1.0 : 0;
+
+    if (this.lobbyRig) {
+      applyMaterialRealism(this.lobbyRig.root, {
+        realistic: realisticChars,
+        castShadow: enableShadows,
+        receiveShadow: false,
+        anisotropy: resolvedAniso,
+        envMapIntensity: charEnvScale,
+      });
+    }
+    for (let i = 0; i < this.lobbyExtraRigs.length; i++) {
+      applyMaterialRealism(this.lobbyExtraRigs[i].root, {
+        realistic: realisticChars,
+        castShadow: enableShadows,
+        receiveShadow: false,
+        anisotropy: resolvedAniso,
+        envMapIntensity: charEnvScale,
+      });
+    }
+    if (this.playerRig) {
+      applyMaterialRealism(this.playerRig.root, {
+        realistic: realisticChars,
+        castShadow: enableShadows,
+        receiveShadow: enableShadows,
+        anisotropy: resolvedAniso,
+        envMapIntensity: charEnvScale,
+      });
+    }
+    for (const entity of this.onlineRemotePlayers.values()) {
+      applyMaterialRealism(entity.rig.root, {
+        realistic: realisticChars,
+        castShadow: enableShadows,
+        receiveShadow: enableShadows,
+        anisotropy: resolvedAniso,
+        envMapIntensity: charEnvScale,
+      });
+    }
+    if (this.world?.targets) {
+      for (let i = 0; i < this.world.targets.length; i++) {
+        applyMaterialRealism(this.world.targets[i].group, {
+          realistic: realisticChars,
+          castShadow: enableShadows,
+          receiveShadow: enableShadows,
+          anisotropy: resolvedAniso,
+          envMapIntensity: charEnvScale,
+        });
+      }
+    }
+    for (let i = 0; i < this.deployedGloos.length; i++) {
+      applyMaterialRealism(this.deployedGloos[i].mesh, {
+        realistic: realisticWorld,
+        castShadow: enableShadows,
+        receiveShadow: enableShadows,
+        anisotropy: resolvedAniso,
+        envMapIntensity: worldEnvScale,
+      });
+    }
+  }
+
   public applyQualitySettings(settings: GameSettings): void {
     this.settings = settings;
     soundEngine.configure(
@@ -1208,13 +1329,15 @@ export class BattleRoyaleEngine {
       keyBindings: settings.keyBindings,
       emulatorMode: Boolean(settings.emulatorMode),
       aimToggleMode: Boolean(settings.aimToggleMode),
+      controlMode: settings.controlMode,
       macros: settings.macros,
       ggMousePro: settings.ggMousePro,
     });
 
     const texLevel =
       settings.textureQuality ?? defaultTextureForQuality(settings.quality);
-    const shadowLevel = 'off' as const;
+    const shadowLevel =
+      settings.shadowQuality ?? defaultShadowForQuality(settings.quality);
 
     const mobile = isMobileHardware();
     const resPct = THREE.MathUtils.clamp(
@@ -1226,9 +1349,10 @@ export class BattleRoyaleEngine {
     const maxScale = this.isSoftwareGl
       ? 1.0
       : mobile
-        ? 1.0
-        : Math.min(1.35, dpr);
-    const scale = Math.max(0.65, Math.min(maxScale, (resPct / 100) * maxScale));
+        ? Math.min(2.0, Math.max(1.25, dpr))
+        : Math.min(2.25, Math.max(1.5, dpr));
+    const minScale = this.isSoftwareGl ? 0.65 : 0.45;
+    const scale = Math.max(minScale, Math.min(maxScale, (resPct / 100) * maxScale));
     this.basePixelRatio = scale;
     this.adaptiveResFactor = 1.0;
     this.adaptiveFarScale = 1.0;
@@ -1240,21 +1364,69 @@ export class BattleRoyaleEngine {
     if (this.lobbyScene && this.world) {
       this.handleResize();
     }
-    this.renderer.shadowMap.enabled = false;
-    this.renderer.toneMapping = THREE.NoToneMapping;
-    this.renderer.toneMappingExposure = 1.0;
 
-    const maxAniso = 1;
+    const realisticChars =
+      settings.realisticCharacters ?? defaultRealisticCharactersForQuality(settings.quality);
+    const realisticWorld =
+      settings.realisticWorld ?? defaultRealisticWorldForQuality(settings.quality);
+    const anyRealism = (realisticChars || realisticWorld) && !this.isSoftwareGl;
+
+    const enableShadows = !this.isSoftwareGl && shadowLevel !== 'off';
+    const prevShadowsEnabled = this.renderer.shadowMap.enabled;
+    this.renderer.shadowMap.enabled = enableShadows;
+    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    if (prevShadowsEnabled !== enableShadows) {
+      this.renderer.shadowMap.needsUpdate = true;
+    }
+
+    if (anyRealism) {
+      this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+      this.renderer.toneMappingExposure = 1.06;
+    } else {
+      this.renderer.toneMapping = THREE.NoToneMapping;
+      this.renderer.toneMappingExposure = 1.0;
+    }
+
+    const envMap = anyRealism ? this.ensureEnvMapTexture() : null;
+    const capAniso = this.isSoftwareGl
+      ? 1
+      : Math.max(1, this.renderer.capabilities.getMaxAnisotropy?.() || 1);
+    const resolvedAniso = this.getResolvedAnisotropy(texLevel);
+
     if (this.textures) {
-      this.textures.applyQuality(texLevel, maxAniso);
+      this.textures.applyQuality(texLevel, capAniso);
+    }
+    if (this.glooAssets) {
+      this.glooAssets.applyQuality(resolvedAniso);
+    }
+    if (this.lobbyScene) {
+      this.lobbyScene.applyQuality({
+        realisticCharacters: realisticChars,
+        realisticWorld,
+        shadowQuality: shadowLevel,
+        envMap,
+        isSoftwareGl: this.isSoftwareGl,
+      });
     }
     if (this.world) {
-      this.world.applyQuality(settings.quality, this.isSoftwareGl, texLevel, shadowLevel, maxAniso);
+      this.world.applyQuality(
+        settings.quality,
+        this.isSoftwareGl,
+        texLevel,
+        shadowLevel,
+        capAniso,
+        {
+          realisticWorld,
+          realisticCharacters: realisticChars,
+          envMap,
+        },
+      );
       this.world.setAdaptiveDrawScale(1.0);
       this.world.camera.far =
         settings.quality === 'low' ? 158 : settings.quality === 'high' ? 242 : 198;
       this.world.camera.updateProjectionMatrix();
     }
+    this.syncDynamicEntitiesRealism();
   }
 
   public updateCharacterConfig(config: CharacterConfig): void {
@@ -1269,6 +1441,7 @@ export class BattleRoyaleEngine {
     } else {
       this.lobbyRig.applyConfig(this.currentCharConfig);
       this.playerRig.applyConfig(this.currentCharConfig);
+      this.syncDynamicEntitiesRealism();
     }
     this.hudDirty = true;
   }
@@ -1307,6 +1480,7 @@ export class BattleRoyaleEngine {
       this.textures.camoParachute,
       this.textures.contactShadow,
     );
+    this.syncDynamicEntitiesRealism();
   }
 
   public setLobbySquadMembers(
@@ -1397,6 +1571,7 @@ export class BattleRoyaleEngine {
       this.lobbySelfOffsetZ = 0;
       this.lobbyRig.root.position.set(0, 0, 0);
     }
+    this.syncDynamicEntitiesRealism();
   }
 
   public setMatchMode(mode: MatchMode): void {
@@ -1819,6 +1994,7 @@ export class BattleRoyaleEngine {
       disconnected: false,
     };
     this.onlineRemotePlayers.set(slot.accountId, entity);
+    this.syncDynamicEntitiesRealism();
     return entity;
   }
 
@@ -1860,6 +2036,7 @@ export class BattleRoyaleEngine {
     this.world.scene.add(rig.root);
     entity.rig = rig;
     entity.hitMeshes = [chestHit, headHit];
+    this.syncDynamicEntitiesRealism();
   }
 
   private queueOrSendRoomAction(action: MatchRoomAction): void {
@@ -5233,13 +5410,14 @@ export class BattleRoyaleEngine {
           this.fpsFrames = 0;
 
           if (!this.isSoftwareGl) {
-            if (this.currentFps < 45) {
+            const downThresh = this.settings.quality === 'high' ? 28 : 38;
+            if (this.currentFps < downThresh) {
               this.fpsLowStreak += 1;
               this.fpsHighStreak = 0;
-              if (this.fpsLowStreak >= 1) {
+              if (this.fpsLowStreak >= 2) {
                 this.applyAdaptiveQuality(
-                  this.adaptiveResFactor - 0.08,
-                  this.adaptiveFarScale - 0.08,
+                  this.adaptiveResFactor - 0.06,
+                  this.adaptiveFarScale - 0.06,
                 );
               }
             } else if (
@@ -7835,8 +8013,9 @@ export class BattleRoyaleEngine {
     const rawYawInput = -edges.dx * sens;
     const rawPitchInput = -edges.dy * sens * invert;
     const absRawYawIn = Math.abs(rawYawInput);
+    const isActivelyPanningYaw = absRawYawIn > 0.0014;
 
-    // Sticky fire lock while holding trigger; weakens with spray fatigue and breaks cleanly on flick/fatigue
+    // Sticky fire lock while holding trigger; never locks camera panning when player drags horizontally or vertically
     const hasActiveFireLock =
       assistAllowed &&
       firingOrTapSnap &&
@@ -7845,7 +8024,7 @@ export class BattleRoyaleEngine {
     let deferredPitchApplied = false;
 
     if (hasActiveFireLock) {
-      const isUpwardDrag = rawPitchInput > 0.0006 && absRawYawIn < rawPitchInput * 1.95;
+      const isUpwardDrag = rawPitchInput > 0.00035 && absRawYawIn < rawPitchInput * 2.2;
       let pushingAway = true;
       const lockPreview = this.getResolvedAimTarget(this.lockedTargetId);
       if (lockPreview) {
@@ -7869,21 +8048,25 @@ export class BattleRoyaleEngine {
         pushingAway = rawYawInput * previewDeltaYaw <= 0;
       }
 
-      if (!isUpwardDrag && (pushingAway ? absRawYawIn > 0.042 : absRawYawIn > 0.085)) {
-        this.aimBreakAccum += absRawYawIn;
+      if (!isUpwardDrag && absRawYawIn > 0.0016) {
+        this.aimBreakAccum += pushingAway ? absRawYawIn : absRawYawIn * 0.45;
       } else {
-        this.aimBreakAccum = Math.max(0, this.aimBreakAccum - dt * 3.2);
+        this.aimBreakAccum = Math.max(0, this.aimBreakAccum - dt * 1.4);
       }
 
-      const breakSprayFloor = Math.max(0.45, gripStrength);
-      const breakFlick = 0.38 * breakSprayFloor;
-      const breakAccumLimit = 1.15 * breakSprayFloor;
+      const breakSprayFloor = Math.max(0.55, gripStrength);
+      const breakFlick = 0.09;
+      const breakAccumLimit = 0.16 * breakSprayFloor;
+
+      // Always honor 100% of user horizontal camera drag from fire analog or mouse
+      this.yaw += rawYawInput;
+
       if (
         absRawYawIn > breakFlick ||
         this.aimBreakAccum > breakAccumLimit ||
-        rawPitchInput < -0.058
+        rawPitchInput < -0.024
       ) {
-        // Player pulled away — release lock immediately until trigger release
+        // Player pulled camera away — release lock immediately until trigger release
         this.lockedTargetId = null;
         this.aimRelockBlockedUntilRelease = true;
         this.lockedTargetWasStanding = false;
@@ -7891,11 +8074,8 @@ export class BattleRoyaleEngine {
         this.wasLockedWhileCrouched = false;
         this.aimFocusZone = 'chest';
         this.waitingForAimStick = false;
-        this.yaw += rawYawInput;
         this.pitch = THREE.MathUtils.clamp(this.pitch + rawPitchInput, -1.05, 1.18);
       } else {
-        const horizSlip = THREE.MathUtils.lerp(0.58, 0.06, sprayTrack);
-        this.yaw += rawYawInput * horizSlip;
         deferredPitchApplied = true;
       }
     } else {
@@ -7924,8 +8104,8 @@ export class BattleRoyaleEngine {
 
     // Free Fire Aim-Assist:
     // 1) Opening scope snaps ONCE to upper chest/low neck without following moving targets
-    // 2) Firing centers tightly on upper chest/low neck, waits rapid ms until stuck before firing,
-    //    adds realistic recoil on capa/spray, loses grip over continuous hold and unsticks until fire release.
+    // 2) Firing centers tightly on upper chest/low neck when trigger is held steady,
+    //    allows smooth horizontal/vertical panning & "subir capa" on fire analog, and unsticks cleanly on drag.
     this.aimAssistActive = false;
     let justAimSnapped = false;
     let aimConvergedThisFrame = false;
@@ -8157,14 +8337,22 @@ export class BattleRoyaleEngine {
               while (deltaYaw0 < -Math.PI) deltaYaw0 += Math.PI * 2;
 
               if (this.waitingForAimStick) {
-                // Smooth rapid pull over a few ms so bullet only fires once aim sticks onto enemy
+                const yawBlendScale = isActivelyPanningYaw ? 0.35 : 1.0;
                 const pullAlpha = justStartedFiring ? 0.74 : 1 - Math.exp(-94 * dt);
-                this.yaw += deltaYaw0 * pullAlpha;
-                this.pitch = THREE.MathUtils.clamp(
-                  THREE.MathUtils.lerp(this.pitch, startPitch, pullAlpha),
-                  -1.05,
-                  1.18,
-                );
+                this.yaw += deltaYaw0 * pullAlpha * yawBlendScale;
+                if (deferredPitchApplied) {
+                  this.pitch = THREE.MathUtils.clamp(
+                    THREE.MathUtils.lerp(this.pitch + rawPitchInput, startPitch, pullAlpha),
+                    -1.05,
+                    1.18,
+                  );
+                } else {
+                  this.pitch = THREE.MathUtils.clamp(
+                    THREE.MathUtils.lerp(this.pitch, startPitch, pullAlpha),
+                    -1.05,
+                    1.18,
+                  );
+                }
 
                 let remYaw = targetYaw0 - this.yaw;
                 while (remYaw > Math.PI) remYaw -= Math.PI * 2;
@@ -8173,14 +8361,16 @@ export class BattleRoyaleEngine {
                 const tolYaw = Math.max(0.014, Math.min(0.044, 0.22 / Math.max(1.5, chestAim.horiz)));
                 const tolPitch = Math.max(0.018, Math.min(0.056, 0.28 / Math.max(1.5, chestAim.horiz)));
                 if (Math.abs(remYaw) <= tolYaw && Math.abs(remPitch) <= tolPitch) {
-                  this.yaw += remYaw;
+                  if (!isActivelyPanningYaw) {
+                    this.yaw += remYaw;
+                  }
                   this.pitch = THREE.MathUtils.clamp(startPitch, -1.05, 1.18);
                   this.aimSnapConverged = true;
                   justAimSnapped = true;
                 }
               } else {
                 const snapBlend = justStartedAiming ? 0.99 : 0.96;
-                this.yaw += deltaYaw0 * snapBlend;
+                this.yaw += deltaYaw0 * snapBlend * (isActivelyPanningYaw ? 0.35 : 1.0);
                 this.pitch = THREE.MathUtils.clamp(
                   THREE.MathUtils.lerp(this.pitch, startPitch, snapBlend),
                   -1.05,
@@ -8193,13 +8383,13 @@ export class BattleRoyaleEngine {
               }
             } else {
               // Update dynamic zone with hysteresis (resting center = upper chest / low neck)
-              if (rawPitchInput > 0.00012) {
-                if (zoneT >= 0.56) {
+              if (rawPitchInput > 0.00008) {
+                if (zoneT >= 0.54) {
                   this.aimFocusZone = 'head';
-                } else if (zoneT >= 0.28 && this.aimFocusZone === 'chest') {
+                } else if (zoneT >= 0.26 && this.aimFocusZone === 'chest') {
                   this.aimFocusZone = 'neck';
                 }
-              } else if (rawPitchInput < -0.0008) {
+              } else if (rawPitchInput < -0.0001) {
                 if (zoneT < 0.36) {
                   this.aimFocusZone = 'chest';
                 } else if (zoneT < 0.72 && this.aimFocusZone === 'head') {
@@ -8227,10 +8417,20 @@ export class BattleRoyaleEngine {
               while (deltaYawZone > Math.PI) deltaYawZone -= Math.PI * 2;
               while (deltaYawZone < -Math.PI) deltaYawZone += Math.PI * 2;
 
-              // Centering force weakens progressively as player holds fire continuously
+              // Only gently magnetize yaw when NOT actively panning horizontally on fire analog/mouse
               const gripFactor = 0.20 + 0.80 * gripStrength;
-              const yawLambda = (this.isAiming ? 46 : 40) * gripFactor;
-              this.yaw += deltaYawZone * (1 - Math.exp(-yawLambda * dt));
+              if (!isActivelyPanningYaw) {
+                const yawLambda = (this.isAiming ? 26 : 20) * gripFactor;
+                this.yaw += deltaYawZone * (1 - Math.exp(-yawLambda * dt));
+              } else if (Math.abs(deltaYawZone) > 0.34) {
+                this.lockedTargetId = null;
+                this.aimRelockBlockedUntilRelease = true;
+                this.lockedTargetWasStanding = false;
+                this.aimBreakAccum = 0;
+                this.wasLockedWhileCrouched = false;
+                this.aimAssistActive = false;
+                this.aimFocusZone = 'chest';
+              }
 
               if (this.bugDoCapaTimer > 0 && !target.isLowPose) {
                 this.aimFocusZone = 'head';
@@ -8251,12 +8451,12 @@ export class BattleRoyaleEngine {
                   38 * Math.max(0.35, gripStrength),
                   dt,
                 );
-              } else if (rawPitchInput > 0.00012) {
+              } else if (rawPitchInput > 0.00008) {
                 this.capaClimbEffort = Math.min(
                   1.6,
                   this.capaClimbEffort + dt * 1.35 + rawPitchInput * 3.0,
                 );
-                // Smooth upper-chest-to-head Capa climb with recoil/weight resistance as grip weakens
+                // Smooth upper-chest-to-head Capa climb with responsive feel past head
                 const climbScale = THREE.MathUtils.clamp(chestHeadSpan / 0.025, 0.78, 1.34);
                 const oneShotBoost =
                   !activeDef.automatic ||
@@ -8264,31 +8464,21 @@ export class BattleRoyaleEngine {
                   activeDef.category === 'SG'
                     ? 1.32
                     : 1.12;
-                const gripClimbMult = THREE.MathUtils.lerp(0.62, 1.10, gripStrength);
+                const gripClimbMult = THREE.MathUtils.lerp(0.68, 1.10, gripStrength);
                 const headCushionStart = headPitch - chestHeadSpan * 0.18;
 
                 if (this.pitch < headCushionStart) {
                   const scaledUp = rawPitchInput * climbScale * oneShotBoost * gripClimbMult;
                   const nextPitch = this.pitch + scaledUp;
                   this.pitch = THREE.MathUtils.clamp(
-                    nextPitch > headTopPitch && rawPitchInput < 0.032
-                      ? THREE.MathUtils.lerp(headPitch, nextPitch, 0.24)
+                    nextPitch > headTopPitch && rawPitchInput < 0.028
+                      ? THREE.MathUtils.lerp(headPitch, nextPitch, 0.45)
                       : nextPitch,
                     -1.05,
                     1.18,
                   );
                 } else {
-                  const headDepth = THREE.MathUtils.clamp(
-                    (this.pitch - headCushionStart) /
-                      Math.max(0.012, headTopPitch - headCushionStart),
-                    0,
-                    1,
-                  );
-                  const upCushion =
-                    rawPitchInput > 0.032
-                      ? 1.0
-                      : THREE.MathUtils.lerp(0.46, 0.16, headDepth) *
-                        THREE.MathUtils.lerp(1.45, 0.90, gripStrength);
+                  const upCushion = rawPitchInput > 0.024 ? 1.0 : 0.72;
                   this.pitch = THREE.MathUtils.clamp(
                     this.pitch + rawPitchInput * upCushion,
                     -1.05,
@@ -8296,7 +8486,7 @@ export class BattleRoyaleEngine {
                   );
                 }
 
-                if (this.pitch > headTopPitch + 0.060 || rawPitchInput > 0.048) {
+                if (this.pitch > headTopPitch + 0.045 || rawPitchInput > 0.045) {
                   // Pulled deliberately past head — unstick until fire release
                   this.lockedTargetId = null;
                   this.aimRelockBlockedUntilRelease = true;
@@ -8307,38 +8497,27 @@ export class BattleRoyaleEngine {
                   this.aimFocusZone = 'chest';
                 } else if (this.pitch >= headCushionStart && this.pitch <= headTopPitch + 0.025) {
                   this.aimFocusZone = 'head';
-                  const headMagnet =
-                    (this.isAiming ? 34 : 29) *
-                    gripFactor *
-                    (rawPitchInput < 0.018 ? 1.0 : 0.62);
-                  this.pitch = THREE.MathUtils.clamp(
-                    THREE.MathUtils.damp(this.pitch, headPitch, headMagnet, dt),
-                    -1.05,
-                    1.18,
-                  );
+                  if (rawPitchInput < 0.014) {
+                    const headMagnet = (this.isAiming ? 24 : 18) * gripFactor;
+                    this.pitch = THREE.MathUtils.clamp(
+                      THREE.MathUtils.damp(this.pitch, headPitch, headMagnet, dt),
+                      -1.05,
+                      1.18,
+                    );
+                  }
                 }
-              } else if (rawPitchInput < -0.0008) {
-                if (rawPitchInput < -0.058) {
+              } else if (rawPitchInput < -0.0001) {
+                this.pitch = THREE.MathUtils.clamp(this.pitch + rawPitchInput, -1.05, 1.18);
+                if (this.pitch < upperChestPitch - 0.05 || rawPitchInput < -0.024) {
                   this.lockedTargetId = null;
                   this.lockedTargetWasStanding = false;
                   this.aimRelockBlockedUntilRelease = true;
                   this.aimBreakAccum = 0;
                   this.aimAssistActive = false;
                   this.aimFocusZone = 'chest';
-                  this.pitch = THREE.MathUtils.clamp(this.pitch + rawPitchInput, -1.05, 1.18);
-                } else {
-                  this.pitch = THREE.MathUtils.clamp(this.pitch + rawPitchInput * 0.42, -1.05, 1.18);
-                  if (this.pitch < upperChestPitch - 0.085) {
-                    this.lockedTargetId = null;
-                    this.lockedTargetWasStanding = false;
-                    this.aimRelockBlockedUntilRelease = true;
-                    this.aimBreakAccum = 0;
-                    this.aimAssistActive = false;
-                    this.aimFocusZone = 'chest';
-                  }
                 }
               } else {
-                const dampRate = (this.isAiming ? 36 : 31) * gripFactor;
+                const dampRate = (this.isAiming ? 28 : 24) * gripFactor;
                 const zoneTargetPitch =
                   this.aimFocusZone === 'head'
                     ? headPitch
@@ -8369,6 +8548,8 @@ export class BattleRoyaleEngine {
           this.pitch = THREE.MathUtils.clamp(this.pitch + rawPitchInput, -1.05, 1.18);
         }
       }
+    } else if (deferredPitchApplied) {
+      this.pitch = THREE.MathUtils.clamp(this.pitch + rawPitchInput, -1.05, 1.18);
     }
     if ((justStartedAiming || justStoppedAiming) && !aimConvergedThisFrame) {
       this.convergeCrosshairOnScopeToggle(
@@ -9487,8 +9668,21 @@ export class BattleRoyaleEngine {
     const mesh = new THREE.Mesh(geo, mat);
     mesh.position.set(x, y, z);
     mesh.rotation.y = wallYaw;
-    mesh.castShadow = false;
-    mesh.receiveShadow = false;
+    const shadowLevel =
+      this.settings.shadowQuality ?? defaultShadowForQuality(this.settings.quality);
+    const enableShadows = !this.isSoftwareGl && shadowLevel !== 'off';
+    const realisticWorld =
+      this.settings.realisticWorld ?? defaultRealisticWorldForQuality(this.settings.quality);
+    const resolvedAniso = this.getResolvedAnisotropy(
+      this.settings.textureQuality ?? defaultTextureForQuality(this.settings.quality),
+    );
+    applyMaterialRealism(mesh, {
+      realistic: realisticWorld,
+      castShadow: enableShadows,
+      receiveShadow: enableShadows,
+      anisotropy: resolvedAniso,
+      envMapIntensity: realisticWorld && !this.isSoftwareGl ? 1.0 : 0,
+    });
     mesh.frustumCulled = true;
     mesh.userData.glooId = id;
     this.world.scene.add(mesh);
@@ -15863,6 +16057,10 @@ export class BattleRoyaleEngine {
     this.explosionGeo.dispose();
     for (let i = 0; i < this.explosionVfx.length; i++) {
       this.explosionVfx[i].mat.dispose();
+    }
+    if (this.envMapTexture) {
+      this.envMapTexture.dispose();
+      this.envMapTexture = null;
     }
     this.renderer.dispose();
 

@@ -17,6 +17,7 @@ import {
   normalizeCharacterModelId,
   WeaponId,
 } from './types';
+import { syncMaterialPairProperties } from './materialOptimizer';
 import { buildHybridWeaponModel } from './weapon25d';
 
 export interface CharacterRig {
@@ -395,7 +396,7 @@ function createAdamCharacterRig(
   const rightKnee = new THREE.Group();
 
   const bodyMeshes: THREE.Mesh[] = [];
-  const bodyMats: THREE.MeshLambertMaterial[] = [];
+  const bodyMats: THREE.Material[] = [];
 
   clonedScene.traverse((obj) => {
     const mesh = obj as THREE.Mesh;
@@ -407,18 +408,8 @@ function createAdamCharacterRig(
 
     const rawMat = Array.isArray(mesh.material) ? mesh.material[0] : mesh.material;
     if (rawMat) {
-      const clonedMat =
-        (rawMat as THREE.MeshLambertMaterial).isMeshLambertMaterial
-          ? (rawMat as THREE.MeshLambertMaterial).clone()
-          : new THREE.MeshLambertMaterial({
-              name: rawMat.name,
-              color: (rawMat as THREE.MeshStandardMaterial).color?.clone() ?? new THREE.Color(0xffffff),
-              map: (rawMat as THREE.MeshStandardMaterial).map ?? null,
-              transparent: rawMat.transparent,
-              opacity: rawMat.opacity,
-              alphaTest: rawMat.alphaTest,
-              side: rawMat.side,
-            });
+      const clonedMat = rawMat.clone();
+      clonedMat.userData = { ...rawMat.userData };
       mesh.material = clonedMat;
       bodyMats.push(clonedMat);
     }
@@ -658,6 +649,8 @@ function createAdamCharacterRig(
   const applyConfig = (cfg: CharacterConfig) => {
     vestMat.color.set(cfg.vestColor);
     hairMat.color.set(cfg.hairColor);
+    syncMaterialPairProperties(vestMat);
+    syncMaterialPairProperties(hairMat);
     vestGroup.visible = false;
     backpackGroup.visible = cfg.backpackEnabled;
     headgear.helmetGroup.visible = false;
@@ -701,9 +694,12 @@ function createAdamCharacterRig(
 
   const setHitFlash = (_amount: number) => {
     for (let m = 0; m < bodyMats.length; m++) {
-      bodyMats[m].emissive.setRGB(0, 0, 0);
+      const bm = bodyMats[m] as THREE.MeshStandardMaterial;
+      if (bm.emissive) bm.emissive.setRGB(0, 0, 0);
+      syncMaterialPairProperties(bm);
     }
     vestMat.emissive.setRGB(0, 0, 0);
+    syncMaterialPairProperties(vestMat);
   };
 
   const dispose = () => {
@@ -1120,6 +1116,12 @@ function createProceduralCharacterRig(
     vestMat.color.set(cfg.vestColor);
     hairMat.color.set(cfg.hairColor);
     shoeMat.color.set(cfg.shoesColor);
+    syncMaterialPairProperties(skinMat);
+    syncMaterialPairProperties(shirtMat);
+    syncMaterialPairProperties(pantsMat);
+    syncMaterialPairProperties(vestMat);
+    syncMaterialPairProperties(hairMat);
+    syncMaterialPairProperties(shoeMat);
 
     vestGroup.visible = false;
     backpackGroup.visible = cfg.backpackEnabled;

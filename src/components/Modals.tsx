@@ -56,6 +56,8 @@ import {
 } from '../game/types';
 import {
   DEFAULT_SETTINGS,
+  defaultRealisticCharactersForQuality,
+  defaultRealisticWorldForQuality,
   defaultResolutionForQuality,
   defaultShadowForQuality,
   defaultTextureForQuality,
@@ -170,32 +172,195 @@ const AvatarCollectionGrid: React.FC<AvatarCollectionGridProps> = ({
   );
 };
 
+const CHARACTER_PRESET_CARDS: ReadonlyArray<{
+  id: CharacterModelId;
+  title: string;
+  sub: string;
+  genderLabel: string;
+}> = [
+  { id: 'adam', title: 'ADAM', sub: 'Personagem Clássico', genderLabel: 'MASCULINO' },
+  { id: 'eva', title: 'EVA', sub: 'Personagem Clássica', genderLabel: 'FEMININA' },
+  { id: 'maxim', title: 'MAXIM', sub: 'Guloso • Jaqueta & Boné', genderLabel: 'MASCULINO' },
+  { id: 'kelly', title: 'KELLY', sub: 'Velocista • Agasalho Amarelo', genderLabel: 'FEMININA' },
+];
+
 interface CharacterModalProps {
   config: CharacterConfig;
-  unlockedAvatars?: PlayerAvatarId[];
-  s1PeakRankPoints?: number;
   dockedRight?: boolean;
-  onSelectAvatar?: (avatarId: PlayerAvatarId) => void;
   onChange: (next: CharacterConfig) => void;
+  onOpenVault?: () => void;
   onClose: () => void;
 }
 
 export const CharacterModal: React.FC<CharacterModalProps> = ({
   config,
+  dockedRight = true,
+  onChange,
+  onOpenVault,
+  onClose,
+}) => {
+  const activeModel = normalizeCharacterModelId(config.modelId);
+  const activeGender = getCharacterGender(activeModel);
+  const activeMeta =
+    CHARACTER_PRESET_CARDS.find((c) => c.id === activeModel) ?? CHARACTER_PRESET_CARDS[0];
+
+  return (
+    <div
+      className={
+        dockedRight
+          ? 'fixed inset-0 z-50 pointer-events-none flex justify-end'
+          : 'fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4'
+      }
+    >
+      {dockedRight && (
+        <div className="hidden sm:flex flex-1 items-end justify-start p-4 pointer-events-none">
+          <div className="px-3 py-1.5 bg-black/65 border border-white/15 text-[11px] font-bold uppercase tracking-wider text-neutral-200">
+            Arraste o personagem para girar
+          </div>
+        </div>
+      )}
+
+      <div
+        className={
+          dockedRight
+            ? 'pointer-events-auto w-[62%] min-w-[270px] sm:w-[420px] md:w-[450px] h-full bg-[#10161d]/96 border-l-2 border-amber-500 text-white shadow-2xl flex flex-col'
+            : 'w-full max-w-lg bg-[#14181e] border-2 border-amber-500 text-white shadow-2xl flex flex-col max-h-[88vh]'
+        }
+      >
+        <div className="flex items-center justify-between px-4 py-2.5 bg-[#19212b] border-b border-white/15 shrink-0">
+          <div>
+            <h2 className="font-black text-sm tracking-widest uppercase text-amber-400">
+              PERSONAGENS
+            </h2>
+            <p className="text-[10px] text-neutral-400">
+              Ativo: {activeMeta.title} · {activeMeta.genderLabel}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="p-1 hover:bg-neutral-700 cursor-pointer"
+            aria-label="Fechar Personagens"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        <div className="flex-1 min-h-0 overflow-y-auto p-3 sm:p-4 text-xs space-y-3">
+          <div className="grid grid-cols-2 gap-2.5">
+            {CHARACTER_PRESET_CARDS.map((ch) => {
+              const selected = activeModel === ch.id;
+              const preset = getCharacterPresetByModelId(ch.id);
+              const sameGender = getCharacterGender(ch.id) === activeGender;
+              return (
+                <button
+                  key={ch.id}
+                  type="button"
+                  onClick={() => {
+                    soundEngine.playUiClick(720);
+                    onChange({
+                      ...config,
+                      ...preset,
+                      backpackEnabled: config.backpackEnabled,
+                      glooSkin: config.glooSkin,
+                      equippedSkins: sameGender ? config.equippedSkins : undefined,
+                      vestEnabled: false,
+                    });
+                  }}
+                  className={`p-2 text-left border-2 cursor-pointer transition-colors flex flex-col gap-2 ${
+                    selected
+                      ? 'bg-amber-500/20 border-amber-400 text-amber-300'
+                      : 'bg-[#1a2028] border-neutral-700 hover:border-neutral-500 text-neutral-200'
+                  }`}
+                >
+                  <div className="relative w-full aspect-square bg-black/50 border border-white/15 overflow-hidden">
+                    <img
+                      src={getCharacterAvatar(ch.id)}
+                      alt={ch.title}
+                      className="w-full h-full object-cover object-top"
+                    />
+                    {selected && (
+                      <div className="absolute top-1.5 right-1.5 w-5 h-5 bg-amber-400 text-black flex items-center justify-center">
+                        <Check className="w-3.5 h-3.5" />
+                      </div>
+                    )}
+                    <div className="absolute bottom-1 left-1 px-1.5 py-0.5 bg-black/80 border border-white/15 text-[8px] font-black uppercase text-cyan-200">
+                      {ch.genderLabel}
+                    </div>
+                  </div>
+                  <div>
+                    <div className="font-black text-sm tracking-wider">{ch.title}</div>
+                    <span className="text-[10px] text-neutral-400">{ch.sub}</span>
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        <div className="px-4 py-2.5 bg-[#19212b] border-t border-white/15 flex items-center justify-between gap-2 shrink-0">
+          {onOpenVault ? (
+            <button
+              type="button"
+              onClick={() => {
+                soundEngine.playUiClick(690);
+                onClose();
+                onOpenVault();
+              }}
+              className="px-3 py-2 bg-[#233142] hover:bg-[#2d3f55] border border-cyan-400/35 text-cyan-200 font-black text-[10px] uppercase tracking-wider cursor-pointer"
+            >
+              ABRIR COFRE
+            </button>
+          ) : (
+            <span />
+          )}
+          <button
+            type="button"
+            onClick={onClose}
+            className="px-6 py-2 bg-amber-500 hover:bg-amber-400 text-black font-black text-xs uppercase tracking-widest cursor-pointer"
+          >
+            CONCLUIR
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+};
+
+interface VaultModalProps {
+  config: CharacterConfig;
+  initialTab?: 'roupas' | 'avatares' | 'extras';
+  unlockedAvatars?: PlayerAvatarId[];
+  s1PeakRankPoints?: number;
+  dockedRight?: boolean;
+  onSelectAvatar?: (avatarId: PlayerAvatarId) => void;
+  onChange: (next: CharacterConfig) => void;
+  onOpenCharacters?: () => void;
+  onClose: () => void;
+}
+
+export const VaultModal: React.FC<VaultModalProps> = ({
+  config,
+  initialTab = 'roupas',
   unlockedAvatars,
   s1PeakRankPoints = 0,
   dockedRight = true,
   onSelectAvatar,
   onChange,
+  onOpenCharacters,
   onClose,
 }) => {
   const activeModel = normalizeCharacterModelId(config.modelId);
   const activeGender = getCharacterGender(activeModel);
   const activeAvatarId = normalizePlayerAvatarId(config.avatarId);
-  const [mainTab, setMainTab] = React.useState<'roupas' | 'personagem' | 'extras'>('roupas');
+  const [mainTab, setMainTab] = React.useState<'roupas' | 'avatares' | 'extras'>(initialTab);
   const [genderFilter, setGenderFilter] = React.useState<SkinGender | 'all'>('all');
   const [lockWarningGender, setLockWarningGender] = React.useState<SkinGender | null>(null);
   const [, setSkinRev] = React.useState(0);
+
+  React.useEffect(() => {
+    setMainTab(initialTab);
+  }, [initialTab]);
 
   React.useEffect(() => {
     const unsub = subscribeSkinBundles(() => {
@@ -236,19 +401,8 @@ export const CharacterModal: React.FC<CharacterModalProps> = ({
     });
   };
 
-  const characters: ReadonlyArray<{
-    id: CharacterModelId;
-    title: string;
-    sub: string;
-    genderLabel: string;
-  }> = [
-    { id: 'adam', title: 'ADAM', sub: 'Personagem Clássico', genderLabel: 'MASCULINO' },
-    { id: 'eva', title: 'EVA', sub: 'Personagem Clássica', genderLabel: 'FEMININA' },
-    { id: 'maxim', title: 'MAXIM', sub: 'Guloso • Jaqueta & Boné', genderLabel: 'MASCULINO' },
-    { id: 'kelly', title: 'KELLY', sub: 'Velocista • Agasalho Amarelo', genderLabel: 'FEMININA' },
-  ];
-
-  const activeCharMeta = characters.find((c) => c.id === activeModel) ?? characters[0];
+  const activeCharMeta =
+    CHARACTER_PRESET_CARDS.find((c) => c.id === activeModel) ?? CHARACTER_PRESET_CARDS[0];
 
   return (
     <div
@@ -260,7 +414,7 @@ export const CharacterModal: React.FC<CharacterModalProps> = ({
     >
       {dockedRight && (
         <div className="hidden sm:flex flex-1 items-end justify-start p-4 pointer-events-none">
-          <div className="px-3 py-1.5 bg-black/60 border border-white/15 text-[11px] font-bold uppercase tracking-wider text-neutral-200">
+          <div className="px-3 py-1.5 bg-black/65 border border-white/15 text-[11px] font-bold uppercase tracking-wider text-neutral-200">
             Arraste o personagem para girar
           </div>
         </div>
@@ -273,10 +427,9 @@ export const CharacterModal: React.FC<CharacterModalProps> = ({
             : 'w-full max-w-lg bg-[#14181e] border-2 border-amber-500 text-white shadow-2xl flex flex-col max-h-[88vh]'
         }
       >
-        {/* Header */}
         <div className="flex items-center justify-between px-4 py-2.5 bg-[#19212b] border-b border-white/15 shrink-0">
           <h2 className="font-black text-sm tracking-widest uppercase text-amber-400">
-            COFRE DE SKINS
+            COFRE
           </h2>
           <button
             type="button"
@@ -288,12 +441,11 @@ export const CharacterModal: React.FC<CharacterModalProps> = ({
           </button>
         </div>
 
-        {/* Main Vault Tabs */}
         <div className="grid grid-cols-3 border-b border-white/15 bg-[#141b23] shrink-0">
           {(
             [
               { id: 'roupas', label: 'SKINS' },
-              { id: 'personagem', label: 'PERSONAGEM' },
+              { id: 'avatares', label: 'AVATAR' },
               { id: 'extras', label: 'MOCHILA & GELO' },
             ] as const
           ).map((t) => {
@@ -318,33 +470,33 @@ export const CharacterModal: React.FC<CharacterModalProps> = ({
           })}
         </div>
 
-        {/* Body */}
         <div className="flex-1 min-h-0 overflow-y-auto p-3 sm:p-4 text-xs">
           {mainTab === 'roupas' && (
             <div className="space-y-3">
-              {/* Active Character Gender Banner */}
               <div className="px-3 py-2 bg-[#161e28] border border-white/10 flex items-center justify-between gap-2">
                 <div className="min-w-0">
                   <div className="text-[10px] font-black uppercase tracking-wider text-amber-300">
                     {activeCharMeta.title} · {activeCharMeta.genderLabel}
                   </div>
                   <div className="text-[10px] text-neutral-400">
-                    Skins completas pré-prontas • Grátis
+                    Conjuntos completos gratuitos
                   </div>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => {
-                    soundEngine.playUiClick(690);
-                    setMainTab('personagem');
-                  }}
-                  className="px-2 py-1 border border-white/15 bg-black/40 hover:border-amber-400 text-[9px] font-black uppercase text-neutral-200 cursor-pointer shrink-0"
-                >
-                  Trocar
-                </button>
+                {onOpenCharacters && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      soundEngine.playUiClick(690);
+                      onClose();
+                      onOpenCharacters();
+                    }}
+                    className="px-2 py-1 border border-white/15 bg-black/40 hover:border-amber-400 text-[9px] font-black uppercase text-neutral-200 cursor-pointer shrink-0"
+                  >
+                    Personagem
+                  </button>
+                )}
               </div>
 
-              {/* Gender Filter + Reset Bar */}
               <div className="flex items-center justify-between gap-2">
                 <div className="grid grid-cols-3 gap-1 flex-1">
                   {(
@@ -384,33 +536,33 @@ export const CharacterModal: React.FC<CharacterModalProps> = ({
                 </button>
               </div>
 
-              {/* Opposite-Gender Padlock Alert */}
               {lockWarningGender && lockWarningGender !== activeGender && (
                 <div className="p-2.5 bg-red-950/55 border border-red-400/70 flex items-center justify-between gap-2">
                   <div className="flex items-center gap-2 min-w-0">
                     <Lock className="w-4 h-4 text-amber-300 shrink-0" />
                     <span className="text-[11px] font-bold text-red-100 leading-snug">
                       {lockWarningGender === 'female'
-                        ? 'Skin feminina bloqueada! Equipe Eva ou Kelly para usar.'
-                        : 'Skin masculina bloqueada! Equipe Adam ou Maxim para usar.'}
+                        ? 'Skin feminina bloqueada! Equipe Eva ou Kelly em Personagens.'
+                        : 'Skin masculina bloqueada! Equipe Adam ou Maxim em Personagens.'}
                     </span>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      soundEngine.playUiClick(710);
-                      setMainTab('personagem');
-                    }}
-                    className="px-2 py-1 bg-amber-500 hover:bg-amber-400 text-black font-black text-[9px] uppercase cursor-pointer shrink-0"
-                  >
-                    Personagem
-                  </button>
+                  {onOpenCharacters && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        soundEngine.playUiClick(710);
+                        onClose();
+                        onOpenCharacters();
+                      }}
+                      className="px-2 py-1 bg-amber-500 hover:bg-amber-400 text-black font-black text-[9px] uppercase cursor-pointer shrink-0"
+                    >
+                      Personagem
+                    </button>
+                  )}
                 </div>
               )}
 
-              {/* Image-Only Full Outfit Grid */}
               <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
-                {/* Default character visual tile */}
                 <button
                   type="button"
                   onClick={() => equipBundle(undefined)}
@@ -430,7 +582,6 @@ export const CharacterModal: React.FC<CharacterModalProps> = ({
                   )}
                 </button>
 
-                {/* Ready-Made Complete Skins (Images Only, Gender Locked) */}
                 {skinBundles.map((bundle) => {
                   const compatible = bundle.gender === activeGender;
                   const selected = compatible && equippedBundleId === bundle.id;
@@ -522,61 +673,13 @@ export const CharacterModal: React.FC<CharacterModalProps> = ({
             </div>
           )}
 
-          {mainTab === 'personagem' && (
-            <div className="space-y-3">
-              <div className="font-bold uppercase tracking-wider text-neutral-300">
-                ESCOLHER PERSONAGEM (MASCULINO / FEMININO)
-              </div>
-              <div className="grid grid-cols-2 gap-2.5">
-                {characters.map((ch) => {
-                  const selected = activeModel === ch.id;
-                  const preset = getCharacterPresetByModelId(ch.id);
-                  const sameGender = getCharacterGender(ch.id) === activeGender;
-                  return (
-                    <button
-                      key={ch.id}
-                      type="button"
-                      onClick={() => {
-                        soundEngine.playUiClick(720);
-                        onChange({
-                          ...config,
-                          ...preset,
-                          backpackEnabled: config.backpackEnabled,
-                          glooSkin: config.glooSkin,
-                          equippedSkins: sameGender ? config.equippedSkins : undefined,
-                          vestEnabled: false,
-                        });
-                      }}
-                      className={`p-2 text-left border-2 cursor-pointer transition-colors flex flex-col gap-2 ${
-                        selected
-                          ? 'bg-amber-500/20 border-amber-400 text-amber-300'
-                          : 'bg-[#1a2028] border-neutral-700 hover:border-neutral-500 text-neutral-200'
-                      }`}
-                    >
-                      <div className="relative w-full aspect-square bg-black/50 border border-white/15 overflow-hidden">
-                        <img
-                          src={getCharacterAvatar(ch.id)}
-                          alt={ch.title}
-                          className="w-full h-full object-cover object-top"
-                        />
-                        {selected && (
-                          <div className="absolute top-1.5 right-1.5 w-5 h-5 bg-amber-400 text-black flex items-center justify-center">
-                            <Check className="w-3.5 h-3.5" />
-                          </div>
-                        )}
-                        <div className="absolute bottom-1 left-1 px-1.5 py-0.5 bg-black/80 border border-white/15 text-[8px] font-black uppercase text-cyan-200">
-                          {ch.genderLabel}
-                        </div>
-                      </div>
-                      <div>
-                        <div className="font-black text-sm tracking-wider">{ch.title}</div>
-                        <span className="text-[10px] text-neutral-400">{ch.sub}</span>
-                      </div>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
+          {mainTab === 'avatares' && onSelectAvatar && (
+            <AvatarCollectionGrid
+              activeAvatarId={activeAvatarId}
+              unlockedAvatars={unlockedAvatars}
+              s1PeakRankPoints={s1PeakRankPoints}
+              onSelectAvatar={onSelectAvatar}
+            />
           )}
 
           {mainTab === 'extras' && (
@@ -670,22 +773,10 @@ export const CharacterModal: React.FC<CharacterModalProps> = ({
                   })}
                 </div>
               </div>
-
-              {onSelectAvatar && (
-                <div className="border-t border-white/10 pt-3">
-                  <AvatarCollectionGrid
-                    activeAvatarId={activeAvatarId}
-                    unlockedAvatars={unlockedAvatars}
-                    s1PeakRankPoints={s1PeakRankPoints}
-                    onSelectAvatar={onSelectAvatar}
-                  />
-                </div>
-              )}
             </div>
           )}
         </div>
 
-        {/* Footer */}
         <div className="px-4 py-2.5 bg-[#19212b] border-t border-white/15 flex justify-end shrink-0">
           <button
             type="button"
@@ -1614,6 +1705,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                           resolutionScale: defaultResolutionForQuality(q.id),
                           textureQuality: defaultTextureForQuality(q.id),
                           shadowQuality: defaultShadowForQuality(q.id),
+                          realisticCharacters: defaultRealisticCharactersForQuality(q.id),
+                          realisticWorld: defaultRealisticWorldForQuality(q.id),
                         })
                       }
                       className={`py-2 px-1.5 border cursor-pointer flex flex-col items-center text-center gap-0.5 ${
@@ -1757,6 +1850,93 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 <p className="text-[10px] text-neutral-400 mt-1 font-mono">
                   * Ajusta a resolução das sombras em tempo real (512px a 4K PCFSoft) e sombras de coqueiros e árvores.
                 </p>
+              </div>
+
+              <div className="space-y-2">
+                <div className="font-bold uppercase text-neutral-300">
+                  ESTILO VISUAL & REALISMO (PBR)
+                </div>
+                {(() => {
+                  const realisticChars =
+                    settings.realisticCharacters ??
+                    defaultRealisticCharactersForQuality(settings.quality);
+                  const realisticWorld =
+                    settings.realisticWorld ??
+                    defaultRealisticWorldForQuality(settings.quality);
+                  return (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onChangeSettings({
+                            ...settings,
+                            realisticCharacters: !realisticChars,
+                          })
+                        }
+                        className={`p-2.5 border text-left cursor-pointer transition-colors ${
+                          realisticChars
+                            ? 'bg-amber-500/20 border-amber-400 text-amber-200'
+                            : 'bg-[#1a2028] border-neutral-700 text-neutral-300 hover:border-neutral-500'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-black uppercase text-[11px]">
+                            PERSONAGENS
+                          </span>
+                          <span
+                            className={`px-1.5 py-0.5 text-[9px] font-black uppercase ${
+                              realisticChars
+                                ? 'bg-amber-500 text-black'
+                                : 'bg-neutral-700 text-neutral-200'
+                            }`}
+                          >
+                            {realisticChars ? 'REALISTA PBR' : 'CLÁSSICO 2017'}
+                          </span>
+                        </div>
+                        <p className="text-[10px] text-neutral-400 mt-1 leading-snug">
+                          {realisticChars
+                            ? 'Iluminação 3D realista, reflexos na pele/roupas e normal maps.'
+                            : 'Visual nostálgico leve estilo 2017 sem peso extra de shaders.'}
+                        </p>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onChangeSettings({
+                            ...settings,
+                            realisticWorld: !realisticWorld,
+                          })
+                        }
+                        className={`p-2.5 border text-left cursor-pointer transition-colors ${
+                          realisticWorld
+                            ? 'bg-amber-500/20 border-amber-400 text-amber-200'
+                            : 'bg-[#1a2028] border-neutral-700 text-neutral-300 hover:border-neutral-500'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-black uppercase text-[11px]">
+                            MAPA & ASSETS
+                          </span>
+                          <span
+                            className={`px-1.5 py-0.5 text-[9px] font-black uppercase ${
+                              realisticWorld
+                                ? 'bg-amber-500 text-black'
+                                : 'bg-neutral-700 text-neutral-200'
+                            }`}
+                          >
+                            {realisticWorld ? 'REALISTA PBR' : 'CLÁSSICO 2017'}
+                          </span>
+                        </div>
+                        <p className="text-[10px] text-neutral-400 mt-1 leading-snug">
+                          {realisticWorld
+                            ? 'Prédios, armas, carros e água com reflexos IBL e relevo 3D.'
+                            : 'Renderização clássica rápida de casas, veículos e terreno.'}
+                        </p>
+                      </button>
+                    </div>
+                  );
+                })()}
               </div>
 
               <button

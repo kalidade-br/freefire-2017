@@ -348,3 +348,294 @@ export function createBlobShadowMesh(
   mesh.frustumCulled = true;
   return mesh;
 }
+
+export interface MaterialPair {
+  classic: THREE.Material;
+  realistic: THREE.Material;
+}
+
+const materialPairs = new WeakMap<THREE.Material, MaterialPair>();
+
+export function getMaterialPair(mat: THREE.Material | null | undefined): MaterialPair | undefined {
+  return mat ? materialPairs.get(mat) : undefined;
+}
+
+const METAL_RE =
+  /gun|weapon|rifle|pistol|smg|sniper|awm|ak47|m4a1|scar|xm8|ump|deagle|g18|m1014|barrel|rim|metal|steel|iron|chrome|shed|container|vehicle|car|jeep|sport|plane|airplane|propeller|vending|pad|trim/i;
+const GLOSSY_RE = /glass|lens|ice|gloo|ffwc|water|ocean|sea|visor|scope|screen/i;
+const MATTE_GROUND_RE =
+  /terrain|ground|sand|grass|road|asphalt|highway|concrete|brick|stucco|wood|plank|bark|trunk|rock|cliff|roof|tile|floor|wall/i;
+const SKIN_CLOTH_RE =
+  /skin|face|head|body|shirt|pants|vest|hair|shoe|pack|backpack|cloth|fabric|bandage|gauze|glove/i;
+const NO_CAST_SHADOW_RE =
+  /terrain|ground|water|ocean|sea|sky|cloud|highway|airport_road|p_road|road|runway|floor|carpet|rug|sand/i;
+
+function inferPbrParams(nodeName: string, matName: string): {
+  roughness: number;
+  metalness: number;
+  envMapIntensity: number;
+} {
+  const label = `${nodeName} ${matName}`;
+  if (GLOSSY_RE.test(label)) {
+    return { roughness: 0.16, metalness: 0.14, envMapIntensity: 1.25 };
+  }
+  if (METAL_RE.test(label)) {
+    return { roughness: 0.34, metalness: 0.62, envMapIntensity: 1.15 };
+  }
+  if (SKIN_CLOTH_RE.test(label)) {
+    return { roughness: 0.72, metalness: 0.04, envMapIntensity: 0.65 };
+  }
+  if (MATTE_GROUND_RE.test(label)) {
+    return { roughness: 0.84, metalness: 0.04, envMapIntensity: 0.52 };
+  }
+  return { roughness: 0.58, metalness: 0.12, envMapIntensity: 0.82 };
+}
+
+export function setTextureAnisotropyOnMaterial(
+  mat: THREE.Material,
+  aniso: number,
+): void {
+  const resolved = Math.max(1, aniso);
+  const anyMat = mat as unknown as {
+    map?: THREE.Texture | null;
+    normalMap?: THREE.Texture | null;
+    roughnessMap?: THREE.Texture | null;
+    metalnessMap?: THREE.Texture | null;
+    aoMap?: THREE.Texture | null;
+    emissiveMap?: THREE.Texture | null;
+  };
+  const colorTexes = [anyMat.map, anyMat.emissiveMap];
+  for (let i = 0; i < colorTexes.length; i++) {
+    const t = colorTexes[i];
+    if (!t) continue;
+    let changed = false;
+    if (t.colorSpace !== THREE.SRGBColorSpace) {
+      t.colorSpace = THREE.SRGBColorSpace;
+      changed = true;
+    }
+    if (t.anisotropy !== resolved) {
+      t.anisotropy = resolved;
+      changed = true;
+    }
+    if (changed) t.needsUpdate = true;
+  }
+  const dataTexes = [anyMat.normalMap, anyMat.roughnessMap, anyMat.metalnessMap, anyMat.aoMap];
+  for (let i = 0; i < dataTexes.length; i++) {
+    const t = dataTexes[i];
+    if (!t) continue;
+    if (t.anisotropy !== resolved) {
+      t.anisotropy = resolved;
+      t.needsUpdate = true;
+    }
+  }
+}
+
+export function syncMaterialPairProperties(mat: THREE.Material): void {
+  const pair = materialPairs.get(mat);
+  if (!pair) return;
+  const partner = pair.classic === mat ? pair.realistic : pair.classic;
+  if (!partner || partner === mat) return;
+
+  const src = mat as THREE.MeshStandardMaterial;
+  const dst = partner as THREE.MeshStandardMaterial;
+  if (src.color && dst.color) dst.color.copy(src.color);
+  if ('map' in src && 'map' in dst && dst.map !== src.map) {
+    dst.map = src.map;
+    dst.needsUpdate = true;
+  }
+  if (src.emissive && dst.emissive) dst.emissive.copy(src.emissive);
+  if ('emissiveMap' in src && 'emissiveMap' in dst && dst.emissiveMap !== src.emissiveMap) {
+    dst.emissiveMap = src.emissiveMap;
+    dst.needsUpdate = true;
+  }
+  if (typeof src.emissiveIntensity === 'number' && 'emissiveIntensity' in dst) {
+    dst.emissiveIntensity = src.emissiveIntensity;
+  }
+  dst.transparent = src.transparent;
+  dst.opacity = src.opacity;
+  dst.alphaTest = src.alphaTest;
+  dst.side = src.side;
+}
+
+export function getOrCreateMaterialPair(
+  srcMat: THREE.Material,
+  nodeName = '',
+): MaterialPair {
+  const existing = materialPairs.get(srcMat);
+  if (existing) return existing;
+
+  if (
+    (srcMat as THREE.MeshBasicMaterial).isMeshBasicMaterial ||
+    (srcMat as THREE.ShaderMaterial).isShaderMaterial ||
+    (srcMat as THREE.ShadowMaterial).isShadowMaterial ||
+    (srcMat as THREE.LineBasicMaterial).isLineBasicMaterial ||
+    isFoliageMaterialOrNode(nodeName, srcMat.name ?? '', srcMat)
+  ) {
+    const pair: MaterialPair = { classic: srcMat, realistic: srcMat };
+    materialPairs.set(srcMat, pair);
+    return pair;
+  }
+
+  if ((srcMat as THREE.MeshStandardMaterial).isMeshStandardMaterial) {
+    const pbr = srcMat as THREE.MeshStandardMaterial;
+    const hasMaps = Boolean(pbr.roughnessMap || pbr.metalnessMap || pbr.normalMap);
+    if (!hasMaps) {
+      const inferred = inferPbrParams(nodeName, pbr.name ?? '');
+      if (typeof pbr.roughness !== 'number' || pbr.roughness === 1) {
+        pbr.roughness = inferred.roughness;
+      }
+      if (typeof pbr.metalness !== 'number' || pbr.metalness === 0) {
+        pbr.metalness = inferred.metalness;
+      }
+      if (typeof pbr.envMapIntensity !== 'number' || pbr.envMapIntensity === 1) {
+        pbr.envMapIntensity = inferred.envMapIntensity;
+      }
+    } else if (typeof pbr.envMapIntensity !== 'number') {
+      pbr.envMapIntensity = 1.05;
+    }
+
+    const classic = new THREE.MeshLambertMaterial({
+      name: pbr.name,
+      color: pbr.color ? pbr.color.clone() : new THREE.Color(0xffffff),
+      map: pbr.map ?? null,
+      emissive: pbr.emissive ? pbr.emissive.clone() : new THREE.Color(0x000000),
+      emissiveMap: pbr.emissiveMap ?? null,
+      emissiveIntensity: pbr.emissiveIntensity ?? 1,
+      transparent: pbr.transparent,
+      opacity: pbr.opacity,
+      alphaTest: pbr.alphaTest,
+      side: pbr.side,
+      vertexColors: pbr.vertexColors,
+      depthWrite: pbr.depthWrite,
+      depthTest: pbr.depthTest,
+      fog: pbr.fog,
+      polygonOffset: pbr.polygonOffset,
+      polygonOffsetFactor: pbr.polygonOffsetFactor,
+      polygonOffsetUnits: pbr.polygonOffsetUnits,
+    });
+    const pair: MaterialPair = { classic, realistic: pbr };
+    classic.userData = { ...pbr.userData, disposeMap: false };
+    materialPairs.set(pbr, pair);
+    materialPairs.set(classic, pair);
+    return pair;
+  }
+
+  // Upgrade MeshLambertMaterial (or any other lit material) -> dual Classic + Realistic PBR pair
+  const lamb = srcMat as THREE.MeshLambertMaterial;
+  const inferred = inferPbrParams(nodeName, lamb.name ?? '');
+  const realistic = new THREE.MeshStandardMaterial({
+    name: lamb.name,
+    color: lamb.color ? lamb.color.clone() : new THREE.Color(0xffffff),
+    map: lamb.map ?? null,
+    emissive: lamb.emissive ? lamb.emissive.clone() : new THREE.Color(0x000000),
+    emissiveMap: lamb.emissiveMap ?? null,
+    emissiveIntensity: lamb.emissiveIntensity ?? 1,
+    roughness: inferred.roughness,
+    metalness: inferred.metalness,
+    envMapIntensity: inferred.envMapIntensity,
+    transparent: lamb.transparent,
+    opacity: lamb.opacity,
+    alphaTest: lamb.alphaTest,
+    side: lamb.side,
+    vertexColors: lamb.vertexColors,
+    depthWrite: lamb.depthWrite,
+    depthTest: lamb.depthTest,
+    fog: lamb.fog,
+    polygonOffset: lamb.polygonOffset,
+    polygonOffsetFactor: lamb.polygonOffsetFactor,
+    polygonOffsetUnits: lamb.polygonOffsetUnits,
+  });
+
+  const pair: MaterialPair = { classic: lamb, realistic };
+  realistic.userData = { ...lamb.userData, disposeMap: false };
+  materialPairs.set(lamb, pair);
+  materialPairs.set(realistic, pair);
+  return pair;
+}
+
+export function applyMaterialRealism(
+  root: THREE.Object3D,
+  options: {
+    realistic: boolean;
+    castShadow?: boolean;
+    receiveShadow?: boolean;
+    anisotropy?: number;
+    envMapIntensity?: number;
+    skipCastShadowRe?: RegExp;
+    skipMeshPredicate?: (mesh: THREE.Mesh) => boolean;
+  },
+): void {
+  const aniso = Math.max(1, options.anisotropy ?? 1);
+  const castAllowed = Boolean(options.castShadow);
+  const recvAllowed = Boolean(options.receiveShadow);
+  const noCastRe = options.skipCastShadowRe ?? NO_CAST_SHADOW_RE;
+
+  root.traverse((node) => {
+    if (!(node as THREE.Mesh).isMesh) return;
+    const mesh = node as THREE.Mesh;
+
+    if (
+      mesh.userData?.targetId ||
+      mesh.userData?.remoteAccountId ||
+      options.skipMeshPredicate?.(mesh)
+    ) {
+      return;
+    }
+
+    const nameLabel = `${mesh.name} ${mesh.parent?.name ?? ''}`;
+    const matList = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+    const firstMat = matList[0];
+    const isEffectOrOverlay =
+      !firstMat ||
+      ((firstMat as THREE.MeshBasicMaterial).isMeshBasicMaterial &&
+        firstMat.depthWrite === false &&
+        firstMat.transparent);
+
+    if (isEffectOrOverlay) {
+      mesh.castShadow = false;
+      mesh.receiveShadow = false;
+      return;
+    }
+
+    mesh.castShadow = castAllowed && !noCastRe.test(nameLabel);
+    mesh.receiveShadow = recvAllowed;
+
+    if (Array.isArray(mesh.material)) {
+      let changed = false;
+      const nextMats = new Array<THREE.Material>(mesh.material.length);
+      for (let i = 0; i < mesh.material.length; i++) {
+        const cur = mesh.material[i];
+        if (!cur) {
+          nextMats[i] = cur;
+          continue;
+        }
+        const pair = getOrCreateMaterialPair(cur, mesh.name);
+        syncMaterialPairProperties(cur);
+        const target = options.realistic ? pair.realistic : pair.classic;
+        if (options.realistic && typeof options.envMapIntensity === 'number' && (target as THREE.MeshStandardMaterial).isMeshStandardMaterial) {
+          const sm = target as THREE.MeshStandardMaterial;
+          const inferred = inferPbrParams(mesh.name, sm.name ?? '');
+          sm.envMapIntensity = inferred.envMapIntensity * options.envMapIntensity;
+        }
+        setTextureAnisotropyOnMaterial(target, aniso);
+        nextMats[i] = target;
+        if (target !== cur) changed = true;
+      }
+      if (changed) mesh.material = nextMats;
+    } else if (mesh.material) {
+      const cur = mesh.material;
+      const pair = getOrCreateMaterialPair(cur, mesh.name);
+      syncMaterialPairProperties(cur);
+      const target = options.realistic ? pair.realistic : pair.classic;
+      if (options.realistic && typeof options.envMapIntensity === 'number' && (target as THREE.MeshStandardMaterial).isMeshStandardMaterial) {
+        const sm = target as THREE.MeshStandardMaterial;
+        const inferred = inferPbrParams(mesh.name, sm.name ?? '');
+        sm.envMapIntensity = inferred.envMapIntensity * options.envMapIntensity;
+      }
+      setTextureAnisotropyOnMaterial(target, aniso);
+      if (target !== cur) {
+        mesh.material = target;
+      }
+    }
+  });
+}

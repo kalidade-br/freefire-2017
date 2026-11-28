@@ -1,4 +1,5 @@
 import {
+  ControlMode,
   DEFAULT_GG_MOUSE_PRO,
   DEFAULT_KEY_BINDINGS,
   GgMouseProConfig,
@@ -113,6 +114,7 @@ export class InputManager {
   private lastMouseY = 0;
   private canvas: HTMLElement | null = null;
   private allowPointerLock = false;
+  private controlMode: ControlMode = 'auto';
   private onPauseCallback: (() => void) | null = null;
 
   constructor() {
@@ -126,6 +128,7 @@ export class InputManager {
     keyBindings?: Partial<KeyBindingsConfig>;
     emulatorMode?: boolean;
     aimToggleMode?: boolean;
+    controlMode?: ControlMode;
     macros?: MacroConfig[];
     ggMousePro?: GgMouseProConfig;
   }): void {
@@ -139,6 +142,16 @@ export class InputManager {
       this.aimToggleMode = opts.aimToggleMode;
       if (!opts.aimToggleMode) {
         this.isAimToggled = false;
+      }
+    }
+    if (opts.controlMode) {
+      this.controlMode = opts.controlMode;
+      if (opts.controlMode === 'mobile' && document.pointerLockElement === this.canvas) {
+        try {
+          document.exitPointerLock?.();
+        } catch {
+          // ignore
+        }
       }
     }
     if (Array.isArray(opts.macros)) {
@@ -205,7 +218,14 @@ export class InputManager {
   }
 
   public requestLock(): void {
-    if (!this.allowPointerLock || !this.canvas || this.mouseSuspended) return;
+    if (
+      !this.allowPointerLock ||
+      !this.canvas ||
+      this.mouseSuspended ||
+      this.controlMode === 'mobile'
+    ) {
+      return;
+    }
     try {
       const res = this.canvas.requestPointerLock?.() as unknown as Promise<void> | undefined;
       if (res && typeof res.catch === 'function') {

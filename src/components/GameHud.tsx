@@ -327,39 +327,44 @@ export const GameHud: React.FC<GameHudProps> = ({
     }
   }, [gameState, hud.gameVariant]);
 
-  // Track fire button dragging globally on window so fast upward "puxar capa" swipes never freeze
-  // or drop if pointer leaves the button bounds or pointer capture resets on Android/WebViews.
+  const applyFirePointerMove = React.useCallback(
+    (pointerId: number, clientX: number, clientY: number, pointerType: string, buttons: number) => {
+      const drag = fireDragRef.current;
+      if (!drag || drag.id !== pointerId) return;
+      if (pointerType === 'mouse' && (buttons & 1) === 0) {
+        fireDragRef.current = null;
+        setFireKnob({ x: 0, y: 0 });
+        setIsFirePressed(false);
+        input.setTouchFire(leftFireIdsRef.current.size > 0);
+        return;
+      }
+      const dx = clientX - drag.lx;
+      const dy = clientY - drag.ly;
+      if (dx === 0 && dy === 0) return;
+      drag.lx = clientX;
+      drag.ly = clientY;
+      input.addTouchLook(dx * 2.15, dy * 2.15);
+      if (drag.showKnob) {
+        const ox = clientX - drag.startX;
+        const oy = clientY - drag.startY;
+        const maxR = 34;
+        const dist = Math.hypot(ox, oy);
+        const scale = dist > maxR ? maxR / dist : 1;
+        setFireKnob({ x: ox * scale, y: oy * scale });
+      }
+    },
+    [input],
+  );
+
+  // Track fire button dragging globally on window + directly on captured pointer element
+  // so fast swipes ("subir capa" or horizontal tracking) never freeze or drop on mobile/WebViews/desktop.
   useEffect(() => {
     const syncFireState = () => {
       const anyActive = Boolean(fireDragRef.current) || leftFireIdsRef.current.size > 0;
       input.setTouchFire(anyActive);
     };
-    const clearRightFire = () => {
-      fireDragRef.current = null;
-      setFireKnob({ x: 0, y: 0 });
-      setIsFirePressed(false);
-      syncFireState();
-    };
     const moveFire = (e: PointerEvent) => {
-      const drag = fireDragRef.current;
-      if (!drag || drag.id !== e.pointerId) return;
-      if (e.pointerType === 'mouse' && (e.buttons & 1) === 0) {
-        clearRightFire();
-        return;
-      }
-      const dx = e.clientX - drag.lx;
-      const dy = e.clientY - drag.ly;
-      drag.lx = e.clientX;
-      drag.ly = e.clientY;
-      input.addTouchLook(dx * 2.0, dy * 2.0);
-      if (drag.showKnob) {
-        const ox = e.clientX - drag.startX;
-        const oy = e.clientY - drag.startY;
-        const maxR = 26;
-        const dist = Math.hypot(ox, oy);
-        const scale = dist > maxR ? maxR / dist : 1;
-        setFireKnob({ x: ox * scale, y: oy * scale });
-      }
+      applyFirePointerMove(e.pointerId, e.clientX, e.clientY, e.pointerType, e.buttons);
     };
     const releaseFire = (e: PointerEvent) => {
       let changed = false;
@@ -379,6 +384,11 @@ export const GameHud: React.FC<GameHudProps> = ({
     const clearAllOnBlur = () => {
       fireDragRef.current = null;
       leftFireIdsRef.current.clear();
+      joyOriginRef.current = null;
+      lookTouchRef.current = null;
+      setJoyKnob({ x: 0, y: 0 });
+      input.setVirtualJoystick(0, 0);
+      input.setTouchSprint(false);
       setFireKnob({ x: 0, y: 0 });
       setIsFirePressed(false);
       input.setTouchFire(false);
@@ -393,7 +403,7 @@ export const GameHud: React.FC<GameHudProps> = ({
       window.removeEventListener('pointercancel', releaseFire);
       window.removeEventListener('blur', clearAllOnBlur);
     };
-  }, [input]);
+  }, [input, applyFirePointerMove]);
 
   const showTouchHud =
     controlMode === 'mobile' || (controlMode === 'auto' && isTouchDevice);
@@ -809,86 +819,103 @@ export const GameHud: React.FC<GameHudProps> = ({
     Boolean(activeWeaponDef && activeWeaponDef.category !== 'HG');
   const hideGameplayHud = Boolean(hud.isDead);
 
-  // Virtual Joystick Handlers
-  const handleJoyStart = (e: React.TouchEvent) => {
+  // Virtual Joystick Handlers (PointerEvents support multi-touch + mouse/desktop Mobile-HUD)
+  const handleJoyPointerDown = (e: React.PointerEvent<HTMLElement>) => {
     e.stopPropagation();
-    const touch = e.changedTouches[0];
-    const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
+    e.preventDefault();
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch {
+      // ignore if unsupported
+    }
+    const rect = e.currentTarget.getBoundingClientRect();
     joyOriginRef.current = {
-      id: touch.identifier,
+      id: e.pointerId,
       cx: rect.left + rect.width / 2,
       cy: rect.top + rect.height / 2,
     };
   };
 
-  const handleJoyMove = (e: React.TouchEvent) => {
+  const handleJoyPointerMove = (e: React.PointerEvent<HTMLElement>) => {
     const origin = joyOriginRef.current;
-    if (!origin) return;
-    for (let i = 0; i < e.changedTouches.length; i++) {
-      const t = e.changedTouches[i];
-      if (t.identifier === origin.id) {
-        const dx = t.clientX - origin.cx;
-        const dy = t.clientY - origin.cy;
-        const maxR = 40;
-        const dist = Math.hypot(dx, dy);
-        const clamped = dist > maxR ? maxR / dist : 1;
-        const nx = (dx * clamped) / maxR;
-        const ny = (dy * clamped) / maxR;
-        setJoyKnob({ x: nx * maxR, y: ny * maxR });
-        input.setVirtualJoystick(nx, ny);
-        input.setTouchSprint(ny < -0.82 && dist > maxR * 1.18);
-        if (ny > 0.35 && autoSprintActive) {
-          setAutoSprintActive(false);
-        }
-      }
+    if (!origin || origin.id !== e.pointerId) return;
+    if (e.pointerType === 'mouse' && (e.buttons & 1) === 0) {
+      joyOriginRef.current = null;
+      setJoyKnob({ x: 0, y: 0 });
+      input.setVirtualJoystick(0, 0);
+      input.setTouchSprint(false);
+      return;
+    }
+    const dx = e.clientX - origin.cx;
+    const dy = e.clientY - origin.cy;
+    const maxR = 40;
+    const dist = Math.hypot(dx, dy);
+    const clamped = dist > maxR ? maxR / dist : 1;
+    const nx = (dx * clamped) / maxR;
+    const ny = (dy * clamped) / maxR;
+    setJoyKnob({ x: nx * maxR, y: ny * maxR });
+    input.setVirtualJoystick(nx, ny);
+    input.setTouchSprint(ny < -0.82 && dist > maxR * 1.18);
+    if (ny > 0.35 && autoSprintActive) {
+      setAutoSprintActive(false);
     }
   };
 
-  const handleJoyEnd = (e: React.TouchEvent) => {
+  const handleJoyPointerEnd = (e: React.PointerEvent<HTMLElement>) => {
     const origin = joyOriginRef.current;
-    if (!origin) return;
-    for (let i = 0; i < e.changedTouches.length; i++) {
-      if (e.changedTouches[i].identifier === origin.id) {
-        joyOriginRef.current = null;
-        setJoyKnob({ x: 0, y: 0 });
-        input.setVirtualJoystick(0, 0);
-        input.setTouchSprint(false);
-        break;
+    if (!origin || origin.id !== e.pointerId) return;
+    try {
+      if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+        e.currentTarget.releasePointerCapture(e.pointerId);
       }
+    } catch {
+      // ignore
     }
+    joyOriginRef.current = null;
+    setJoyKnob({ x: 0, y: 0 });
+    input.setVirtualJoystick(0, 0);
+    input.setTouchSprint(false);
   };
 
-  // Right Touch Look Area Handlers
-  const handleLookStart = (e: React.TouchEvent) => {
+  // Right Touch Look Area Handlers (PointerEvents for multi-touch + mouse fallback)
+  const handleLookPointerDown = (e: React.PointerEvent<HTMLElement>) => {
     if (e.target !== e.currentTarget) return;
-    const t = e.changedTouches[0];
-    lookTouchRef.current = { id: t.identifier, lx: t.clientX, ly: t.clientY };
+    e.stopPropagation();
+    e.preventDefault();
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch {
+      // ignore if unsupported
+    }
+    lookTouchRef.current = { id: e.pointerId, lx: e.clientX, ly: e.clientY };
   };
 
-  const handleLookMove = (e: React.TouchEvent) => {
+  const handleLookPointerMove = (e: React.PointerEvent<HTMLElement>) => {
     const look = lookTouchRef.current;
-    if (!look) return;
-    for (let i = 0; i < e.changedTouches.length; i++) {
-      const t = e.changedTouches[i];
-      if (t.identifier === look.id) {
-        const dx = t.clientX - look.lx;
-        const dy = t.clientY - look.ly;
-        look.lx = t.clientX;
-        look.ly = t.clientY;
-        input.addTouchLook(dx * 2.0, dy * 2.0);
-      }
+    if (!look || look.id !== e.pointerId) return;
+    if (e.pointerType === 'mouse' && (e.buttons & 1) === 0) {
+      lookTouchRef.current = null;
+      return;
     }
+    const dx = e.clientX - look.lx;
+    const dy = e.clientY - look.ly;
+    if (dx === 0 && dy === 0) return;
+    look.lx = e.clientX;
+    look.ly = e.clientY;
+    input.addTouchLook(dx * 2.0, dy * 2.0);
   };
 
-  const handleLookEnd = (e: React.TouchEvent) => {
+  const handleLookPointerEnd = (e: React.PointerEvent<HTMLElement>) => {
     const look = lookTouchRef.current;
-    if (!look) return;
-    for (let i = 0; i < e.changedTouches.length; i++) {
-      if (e.changedTouches[i].identifier === look.id) {
-        lookTouchRef.current = null;
-        break;
+    if (!look || look.id !== e.pointerId) return;
+    try {
+      if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+        e.currentTarget.releasePointerCapture(e.pointerId);
       }
+    } catch {
+      // ignore
     }
+    lookTouchRef.current = null;
   };
 
   const beginFirePointer = (
@@ -897,12 +924,10 @@ export const GameHud: React.FC<GameHudProps> = ({
   ) => {
     e.stopPropagation();
     e.preventDefault();
-    if (e.pointerType === 'mouse') {
-      try {
-        e.currentTarget.setPointerCapture(e.pointerId);
-      } catch {
-        // ignore if unsupported
-      }
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch {
+      // ignore if unsupported
     }
     if (showKnob) {
       fireDragRef.current = {
@@ -921,19 +946,22 @@ export const GameHud: React.FC<GameHudProps> = ({
     input.setTouchFire(true, true);
   };
 
+  const moveFirePointer = (e: React.PointerEvent<HTMLElement>) => {
+    e.stopPropagation();
+    applyFirePointerMove(e.pointerId, e.clientX, e.clientY, e.pointerType, e.buttons);
+  };
+
   const endFirePointer = (
     e: React.PointerEvent<HTMLElement>,
     isRightBtn: boolean,
   ) => {
     e.stopPropagation();
-    if (e.pointerType === 'mouse') {
-      try {
-        if (e.currentTarget.hasPointerCapture(e.pointerId)) {
-          e.currentTarget.releasePointerCapture(e.pointerId);
-        }
-      } catch {
-        // ignore
+    try {
+      if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+        e.currentTarget.releasePointerCapture(e.pointerId);
       }
+    } catch {
+      // ignore
     }
     if (isRightBtn) {
       if (fireDragRef.current?.id === e.pointerId) {
@@ -962,7 +990,7 @@ export const GameHud: React.FC<GameHudProps> = ({
   ).filter((s) => s !== hud.activeSlot);
 
   return (
-    <div className="fixed inset-0 z-30 pointer-events-none select-none text-white">
+    <div className="fixed inset-0 z-30 pointer-events-none select-none touch-none text-white">
       {/* Optical Scope Overlay */}
       {showOpticalOverlay && (
         <ScopeOverlay
@@ -996,10 +1024,11 @@ export const GameHud: React.FC<GameHudProps> = ({
       {/* Right Half Touch Camera Pad (when mobile HUD enabled) */}
       {showTouchHud && !isPaused && !hideGameplayHud && (
         <div
-          onTouchStart={handleLookStart}
-          onTouchMove={handleLookMove}
-          onTouchEnd={handleLookEnd}
-          onTouchCancel={handleLookEnd}
+          onMouseDown={(e) => e.stopPropagation()}
+          onPointerDown={handleLookPointerDown}
+          onPointerMove={handleLookPointerMove}
+          onPointerUp={handleLookPointerEnd}
+          onPointerCancel={handleLookPointerEnd}
           className="pointer-events-auto touch-none absolute top-16 right-0 bottom-0 left-1/2 z-10"
         />
       )}
@@ -3115,15 +3144,15 @@ export const GameHud: React.FC<GameHudProps> = ({
         <>
           {/* Left Virtual Joystick (usable on ground, while downed, and while skydiving/parachuting) */}
           <div
-            onTouchStart={handleJoyStart}
-            onTouchMove={handleJoyMove}
-            onTouchEnd={handleJoyEnd}
-            onTouchCancel={handleJoyEnd}
+            onPointerDown={handleJoyPointerDown}
+            onPointerMove={handleJoyPointerMove}
+            onPointerUp={handleJoyPointerEnd}
+            onPointerCancel={handleJoyPointerEnd}
             style={layoutStyle(hudLayout.joystick)}
             className="pointer-events-auto absolute z-20 w-28 h-28 rounded-full border-2 border-white/35 bg-black/25 flex items-center justify-center touch-none"
           >
             <div
-              className="w-11 h-11 rounded-full bg-white/55 border border-white/80 shadow"
+              className="w-11 h-11 rounded-full bg-white/55 border border-white/80 shadow pointer-events-none"
               style={{
                 transform: `translate(${joyKnob.x}px, ${joyKnob.y}px)`,
               }}
@@ -3287,6 +3316,7 @@ export const GameHud: React.FC<GameHudProps> = ({
                       onTouchEnd={(e) => e.stopPropagation()}
                       onTouchCancel={(e) => e.stopPropagation()}
                       onPointerDown={(e) => beginFirePointer(e, true)}
+                      onPointerMove={moveFirePointer}
                       onPointerUp={(e) => endFirePointer(e, true)}
                       onPointerCancel={(e) => endFirePointer(e, true)}
                       style={layoutStyle(hudLayout.fireBtn)}

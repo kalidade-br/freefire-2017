@@ -24,6 +24,8 @@ import {
   createVestGeometryGroup,
   createWeaponModel,
 } from './characterBuilder';
+import { applyMaterialRealism, getMaterialPair } from './materialOptimizer';
+import { isMobileHardware } from './storage';
 import { ProceduralTextureSet } from './textures';
 import {
   AttachmentKind,
@@ -308,6 +310,11 @@ export interface WorldHandle {
     textureQuality?: TextureQuality,
     shadowQuality?: ShadowQuality,
     maxAnisotropy?: number,
+    realism?: {
+      realisticWorld?: boolean;
+      realisticCharacters?: boolean;
+      envMap?: THREE.Texture | null;
+    },
   ) => void;
   setAdaptiveDrawScale: (scale: number) => void;
   updateDynamicProps: (
@@ -2727,6 +2734,7 @@ export function createIslandWorld(
       bermudaAttached = true;
       applyActiveMapLists();
     }
+    syncAttachedModelsRealism();
   };
 
   let structureCullDist = 145;
@@ -2734,6 +2742,68 @@ export function createIslandWorld(
   let baseFogFar = 175;
   let baseCamFar = 200;
   let adaptiveDrawScale = 1.0;
+
+  let cachedQuality: GraphicsQuality = 'medium';
+  let cachedSoftwareGl = false;
+  let cachedTexLevel: TextureQuality = 'medium';
+  let cachedShadowLevel: ShadowQuality = 'off';
+  let cachedAniso = 1;
+  let cachedRealisticWorld = false;
+  let cachedRealisticChars = false;
+  let cachedEnvMap: THREE.Texture | null = null;
+
+  function syncAttachedModelsRealism() {
+    const enableShadows = !cachedSoftwareGl && cachedShadowLevel !== 'off';
+    const worldEnvScale = cachedRealisticWorld && !cachedSoftwareGl ? 1.0 : 0;
+    const charEnvScale = cachedRealisticChars && !cachedSoftwareGl ? 1.0 : 0;
+
+    applyMaterialRealism(bermudaGroup, {
+      realistic: cachedRealisticWorld,
+      castShadow: enableShadows,
+      receiveShadow: enableShadows,
+      anisotropy: cachedAniso,
+      envMapIntensity: worldEnvScale,
+    });
+    applyMaterialRealism(waitLobbyGroup, {
+      realistic: cachedRealisticWorld,
+      castShadow: enableShadows,
+      receiveShadow: enableShadows,
+      anisotropy: cachedAniso,
+      envMapIntensity: worldEnvScale,
+    });
+    applyMaterialRealism(gladiadoresGroup, {
+      realistic: cachedRealisticWorld,
+      castShadow: enableShadows,
+      receiveShadow: enableShadows,
+      anisotropy: cachedAniso,
+      envMapIntensity: worldEnvScale,
+    });
+    applyMaterialRealism(airplaneGroup, {
+      realistic: cachedRealisticWorld,
+      castShadow: false,
+      receiveShadow: false,
+      anisotropy: cachedAniso,
+      envMapIntensity: worldEnvScale,
+    });
+    for (let i = 0; i < loots.length; i++) {
+      applyMaterialRealism(loots[i].mesh, {
+        realistic: cachedRealisticWorld,
+        castShadow: enableShadows,
+        receiveShadow: enableShadows,
+        anisotropy: cachedAniso,
+        envMapIntensity: worldEnvScale,
+      });
+    }
+    for (let i = 0; i < targets.length; i++) {
+      applyMaterialRealism(targets[i].group, {
+        realistic: cachedRealisticChars,
+        castShadow: enableShadows,
+        receiveShadow: enableShadows,
+        anisotropy: cachedAniso,
+        envMapIntensity: charEnvScale,
+      });
+    }
+  }
 
   const setAdaptiveDrawScale = (scale: number) => {
     adaptiveDrawScale = THREE.MathUtils.clamp(scale, 0.6, 1.0);
@@ -2743,47 +2813,109 @@ export function createIslandWorld(
     quality: GraphicsQuality,
     isSoftwareGl: boolean,
     textureQuality?: TextureQuality,
-    _shadowQuality?: ShadowQuality,
-    _maxAnisotropy = 1,
+    shadowQuality?: ShadowQuality,
+    maxAnisotropy = 1,
+    realism?: {
+      realisticWorld?: boolean;
+      realisticCharacters?: boolean;
+      envMap?: THREE.Texture | null;
+    },
   ) => {
     const resolvedTex: TextureQuality =
       textureQuality ?? (quality === 'low' ? 'low' : quality === 'high' ? 'ultra' : 'medium');
+    const resolvedShadow: ShadowQuality = shadowQuality ?? 'off';
+    const resolvedMaxAniso = isSoftwareGl ? 1 : Math.max(1, maxAnisotropy);
+    const resolvedAniso = isSoftwareGl
+      ? 1
+      : resolvedTex === 'low'
+        ? 1
+        : resolvedTex === 'medium'
+          ? Math.min(4, resolvedMaxAniso)
+          : resolvedTex === 'high'
+            ? Math.min(8, resolvedMaxAniso)
+            : Math.min(16, resolvedMaxAniso);
 
-    textures.applyQuality(resolvedTex, 1);
+    cachedQuality = quality;
+    cachedSoftwareGl = isSoftwareGl;
+    cachedTexLevel = resolvedTex;
+    cachedShadowLevel = resolvedShadow;
+    cachedAniso = resolvedAniso;
+    cachedRealisticWorld = Boolean(realism?.realisticWorld);
+    cachedRealisticChars = Boolean(realism?.realisticCharacters);
+    if (realism && 'envMap' in realism) {
+      cachedEnvMap = realism.envMap ?? null;
+    }
 
-    // Classic Free Fire 2017: zero shadow maps everywhere
-    sunLight.castShadow = false;
-    if (sunLight.shadow.map) {
+    textures.applyQuality(resolvedTex, resolvedMaxAniso);
+
+    const enableShadows = !isSoftwareGl && resolvedShadow !== 'off';
+    sunLight.castShadow = enableShadows;
+    if (enableShadows) {
+      const mobile = isMobileHardware();
+      const mapDim =
+        resolvedShadow === 'low'
+          ? 512
+          : resolvedShadow === 'medium'
+            ? 1024
+            : resolvedShadow === 'high'
+              ? 2048
+              : mobile
+                ? 2048
+                : 4096;
+      if (sunLight.shadow.mapSize.width !== mapDim || sunLight.shadow.mapSize.height !== mapDim) {
+        sunLight.shadow.mapSize.set(mapDim, mapDim);
+        if (sunLight.shadow.map) {
+          sunLight.shadow.map.dispose();
+          sunLight.shadow.map = null;
+        }
+      }
+      const shadowSpan =
+        resolvedShadow === 'low' ? 32 : resolvedShadow === 'medium' ? 40 : 48;
+      sunLight.shadow.camera.left = -shadowSpan;
+      sunLight.shadow.camera.right = shadowSpan;
+      sunLight.shadow.camera.top = shadowSpan;
+      sunLight.shadow.camera.bottom = -shadowSpan;
+      sunLight.shadow.camera.near = 15;
+      sunLight.shadow.camera.far = 260;
+      sunLight.shadow.bias = -0.0005;
+      sunLight.shadow.normalBias = 0.025;
+      sunLight.shadow.camera.updateProjectionMatrix();
+    } else if (sunLight.shadow.map) {
       sunLight.shadow.map.dispose();
       sunLight.shadow.map = null;
     }
+
+    const anyRealism = (cachedRealisticWorld || cachedRealisticChars) && !isSoftwareGl;
+    scene.environment = anyRealism ? cachedEnvMap : null;
 
     if (quality === 'low' || isSoftwareGl) {
       baseFogNear = 64;
       baseFogFar = 136;
       baseCamFar = 158;
       structureCullDist = 110;
-      sunLight.intensity = 1.85;
-      hemi.intensity = 1.54;
+      sunLight.intensity = anyRealism ? 2.05 : 1.85;
+      hemi.intensity = anyRealism ? 1.18 : 1.54;
       cloudMat.opacity = 0.62;
     } else if (quality === 'medium') {
       baseFogNear = 90;
       baseFogFar = 172;
       baseCamFar = 198;
       structureCullDist = 142;
-      sunLight.intensity = 1.88;
-      hemi.intensity = 1.48;
+      sunLight.intensity = anyRealism ? 2.12 : 1.88;
+      hemi.intensity = anyRealism ? 1.12 : 1.48;
       cloudMat.opacity = 0.74;
     } else {
       baseFogNear = 112;
       baseFogFar = 212;
       baseCamFar = 242;
       structureCullDist = 175;
-      sunLight.intensity = 1.94;
-      hemi.intensity = 1.46;
+      sunLight.intensity = anyRealism ? 2.24 : 1.94;
+      hemi.intensity = anyRealism ? 1.08 : 1.46;
       cloudMat.opacity = 0.82;
     }
-    scene.environment = null;
+
+    syncAttachedModelsRealism();
+
     fog.near = baseFogNear * adaptiveDrawScale;
     fog.far = baseFogFar * adaptiveDrawScale;
     camera.far = baseCamFar * adaptiveDrawScale;
@@ -2856,6 +2988,18 @@ export function createIslandWorld(
     }
 
     if (camPos) {
+      if (sunLight.castShadow) {
+        const snapX = Math.round(cx * 0.5) * 2;
+        const snapZ = Math.round(cz * 0.5) * 2;
+        if (
+          Math.abs(sunLight.target.position.x - snapX) > 1.5 ||
+          Math.abs(sunLight.target.position.z - snapZ) > 1.5
+        ) {
+          sunLight.target.position.set(snapX, 0, snapZ);
+          sunLight.position.set(snapX + 85, 130, snapZ + 65);
+          sunLight.target.updateMatrixWorld();
+        }
+      }
       waitLobbyGroup.visible =
         Math.abs(cx - WAIT_LOBBY_ORIGIN.x) < 180 &&
         Math.abs(cz - WAIT_LOBBY_ORIGIN.z) < 180;
@@ -2969,10 +3113,19 @@ export function createIslandWorld(
         const disposeMat = (mat: THREE.Material) => {
           if (!mat || disposedMats.has(mat)) return;
           disposedMats.add(mat);
+          const pair = getMaterialPair(mat);
           if (mat.userData?.disposeMap && (mat as THREE.MeshLambertMaterial).map) {
             (mat as THREE.MeshLambertMaterial).map?.dispose();
           }
           mat.dispose();
+          if (pair?.classic && pair.classic !== mat && !disposedMats.has(pair.classic)) {
+            disposedMats.add(pair.classic);
+            pair.classic.dispose();
+          }
+          if (pair?.realistic && pair.realistic !== mat && !disposedMats.has(pair.realistic)) {
+            disposedMats.add(pair.realistic);
+            pair.realistic.dispose();
+          }
         };
         if (Array.isArray(m.material)) {
           m.material.forEach(disposeMat);

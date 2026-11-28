@@ -487,25 +487,15 @@ function buildFFPack(
     if (rawMat) {
       const pbr = rawMat as THREE.MeshStandardMaterial;
       const map = pbr.map ?? null;
-      if (map) {
+      if (map && map.colorSpace !== THREE.SRGBColorSpace) {
         map.colorSpace = THREE.SRGBColorSpace;
-        map.anisotropy = 1;
         map.needsUpdate = true;
       }
-      if ((pbr as THREE.MeshStandardMaterial).isMeshStandardMaterial || (pbr as THREE.MeshPhysicalMaterial).isMeshPhysicalMaterial) {
-        const lambert = new THREE.MeshLambertMaterial({
-          name: pbr.name,
-          color: pbr.color ? pbr.color.clone() : new THREE.Color(0xffffff),
-          map,
-          transparent: pbr.transparent,
-          opacity: pbr.opacity,
-          alphaTest: pbr.alphaTest,
-          side: pbr.side,
-          vertexColors: pbr.vertexColors,
-        });
-        pbr.dispose();
-        mesh.material = lambert;
+      if (pbr.emissiveMap && pbr.emissiveMap.colorSpace !== THREE.SRGBColorSpace) {
+        pbr.emissiveMap.colorSpace = THREE.SRGBColorSpace;
+        pbr.emissiveMap.needsUpdate = true;
       }
+      mesh.material = rawMat;
     }
   });
 

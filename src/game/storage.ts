@@ -165,6 +165,14 @@ export function defaultResolutionForQuality(q: GraphicsQuality): number {
   return 80;
 }
 
+export function defaultRealisticCharactersForQuality(q: GraphicsQuality): boolean {
+  return q === 'high';
+}
+
+export function defaultRealisticWorldForQuality(q: GraphicsQuality): boolean {
+  return q === 'high';
+}
+
 const SETTINGS_KEY = 'zonazero2017_settings_v2';
 const HUD_LAYOUT_KEY = 'zonazero2017_hud_layout_v1';
 const HUD_SLOTS_KEY = 'zonazero2017_hud_slots_v1';
@@ -194,6 +202,8 @@ export const DEFAULT_SETTINGS: GameSettings = {
   resolutionScale: isMobileHardware() ? 60 : 85,
   textureQuality: isMobileHardware() ? 'low' : 'medium',
   shadowQuality: isMobileHardware() ? 'off' : 'low',
+  realisticCharacters: false,
+  realisticWorld: false,
   soundVolume: 0.75,
   muted: false,
   lobbyMusicTrack: 'natal_2018',
@@ -459,6 +469,14 @@ export function loadSettings(): GameSettings {
         parsed.textureQuality ?? defaultTextureForQuality(parsed.quality ?? resolvedQuality),
       shadowQuality:
         parsed.shadowQuality ?? defaultShadowForQuality(parsed.quality ?? resolvedQuality),
+      realisticCharacters:
+        typeof parsed.realisticCharacters === 'boolean'
+          ? parsed.realisticCharacters
+          : defaultRealisticCharactersForQuality(parsed.quality ?? resolvedQuality),
+      realisticWorld:
+        typeof parsed.realisticWorld === 'boolean'
+          ? parsed.realisticWorld
+          : defaultRealisticWorldForQuality(parsed.quality ?? resolvedQuality),
       lobbyMusicTrack: normalizeLobbyMusicTrack(parsed.lobbyMusicTrack),
       emulatorMode: Boolean(parsed.emulatorMode),
       aimToggleMode: Boolean(parsed.aimToggleMode),

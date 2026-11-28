@@ -31,6 +31,7 @@ export interface LoadedSkinBundle {
 interface SpecGlossExtension {
   diffuseFactor?: [number, number, number, number];
   diffuseTexture?: { index: number; texCoord?: number };
+  glossinessFactor?: number;
 }
 
 function registerSpecGlossPlugin(loader: GLTFLoader): void {
@@ -39,7 +40,7 @@ function registerSpecGlossPlugin(loader: GLTFLoader): void {
     getMaterialType: (materialIndex: number) => {
       const matDef = parser.json.materials?.[materialIndex];
       if (matDef?.extensions?.KHR_materials_pbrSpecularGlossiness) {
-        return THREE.MeshLambertMaterial;
+        return THREE.MeshStandardMaterial;
       }
       return null;
     },
@@ -61,6 +62,9 @@ function registerSpecGlossPlugin(loader: GLTFLoader): void {
           materialParams.transparent = true;
         }
       }
+      const gloss = typeof ext.glossinessFactor === 'number' ? ext.glossinessFactor : 0.35;
+      materialParams.roughness = THREE.MathUtils.clamp(1 - gloss, 0.2, 0.88);
+      materialParams.metalness = 0.08;
       if (ext.diffuseTexture) {
         await parser.assignTexture(
           materialParams,
@@ -223,50 +227,34 @@ function createSharedLoader(): GLTFLoader {
   return loader;
 }
 
-function toClassicLambertMaterial(
+function prepareSkinMaterial(
   raw: THREE.Material | THREE.Material[],
-): THREE.MeshLambertMaterial {
+): THREE.Material {
   const mat = Array.isArray(raw) ? raw[0] : raw;
   if (!mat) {
-    return new THREE.MeshLambertMaterial({ color: 0xffffff, side: THREE.DoubleSide });
+    return new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      roughness: 0.72,
+      metalness: 0.05,
+      side: THREE.DoubleSide,
+    });
   }
   const pbr = mat as THREE.MeshStandardMaterial;
   const map = pbr.map ?? null;
-  if (map) {
-    if (map.colorSpace !== THREE.SRGBColorSpace) {
-      map.colorSpace = THREE.SRGBColorSpace;
-    }
-    map.anisotropy = 1;
+  if (map && map.colorSpace !== THREE.SRGBColorSpace) {
+    map.colorSpace = THREE.SRGBColorSpace;
     map.needsUpdate = true;
   }
-
-  const extraTexKeys = [
-    'normalMap',
-    'roughnessMap',
-    'metalnessMap',
-    'aoMap',
-    'bumpMap',
-    'emissiveMap',
-  ] as const;
-  for (let i = 0; i < extraTexKeys.length; i++) {
-    const tex = (pbr as unknown as Record<string, THREE.Texture | null | undefined>)[
-      extraTexKeys[i]
-    ];
-    if (tex && tex !== map) tex.dispose();
+  if (pbr.emissiveMap && pbr.emissiveMap.colorSpace !== THREE.SRGBColorSpace) {
+    pbr.emissiveMap.colorSpace = THREE.SRGBColorSpace;
+    pbr.emissiveMap.needsUpdate = true;
   }
-
-  const next = new THREE.MeshLambertMaterial({
-    name: mat.name,
-    color: pbr.color ? pbr.color.clone() : new THREE.Color(0xffffff),
-    map,
-    transparent: Boolean(mat.transparent),
-    opacity: typeof mat.opacity === 'number' ? mat.opacity : 1,
-    alphaTest: typeof mat.alphaTest === 'number' && mat.alphaTest > 0 ? mat.alphaTest : 0.12,
-    side: THREE.DoubleSide,
-    vertexColors: Boolean(mat.vertexColors),
-  });
-  mat.dispose();
-  return next;
+  mat.side = THREE.DoubleSide;
+  if (typeof mat.alphaTest !== 'number' || mat.alphaTest <= 0) {
+    mat.alphaTest = 0.12;
+  }
+  mat.needsUpdate = true;
+  return mat;
 }
 
 let sharedThumbnailRenderer: THREE.WebGLRenderer | null = null;
@@ -447,7 +435,7 @@ function processRawSkinBundle(
   rawScene.traverse((obj) => {
     const mesh = obj as THREE.Mesh;
     if (!mesh.isMesh) return;
-    mesh.material = toClassicLambertMaterial(mesh.material);
+    mesh.material = prepareSkinMaterial(mesh.material);
   });
 
   const thumbnailUrl = renderFullOutfitThumbnail(rawScene, ref.gender);

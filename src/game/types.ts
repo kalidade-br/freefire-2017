@@ -797,6 +797,8 @@ export interface GameSettings {
   resolutionScale?: number; // 1 .. 100 (%)
   textureQuality?: TextureQuality;
   shadowQuality?: ShadowQuality;
+  realisticCharacters?: boolean;
+  realisticWorld?: boolean;
   soundVolume: number; // 0 .. 1
   muted: boolean;
   lobbyMusicTrack?: LobbyMusicTrackId;

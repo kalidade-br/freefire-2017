@@ -10,6 +10,7 @@ export interface GlooVariantAssets {
   ffwcPreviewMat: THREE.MeshBasicMaterial;
   classicTex: THREE.CanvasTexture;
   ffwcTex: THREE.CanvasTexture;
+  applyQuality: (anisotropy: number) => void;
   dispose: () => void;
 }
 
@@ -87,7 +88,7 @@ function createClassicGlooTexture(maxAnisotropy: number): THREE.CanvasTexture {
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.wrapS = THREE.ClampToEdgeWrapping;
   tex.wrapT = THREE.ClampToEdgeWrapping;
-  tex.anisotropy = 1;
+  tex.anisotropy = Math.max(1, maxAnisotropy);
   tex.needsUpdate = true;
   return tex;
 }
@@ -322,7 +323,7 @@ function createFfwcGlooTexture(maxAnisotropy: number): THREE.CanvasTexture {
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.wrapS = THREE.ClampToEdgeWrapping;
   tex.wrapT = THREE.ClampToEdgeWrapping;
-  tex.anisotropy = 1;
+  tex.anisotropy = Math.max(1, maxAnisotropy);
   tex.needsUpdate = true;
   return tex;
 }
@@ -555,6 +556,17 @@ export function createGlooVariantAssets(maxAnisotropy: number): GlooVariantAsset
     ffwcPreviewMat,
     classicTex,
     ffwcTex,
+    applyQuality: (anisotropy: number) => {
+      const aniso = Math.max(1, anisotropy);
+      if (classicTex.anisotropy !== aniso) {
+        classicTex.anisotropy = aniso;
+        classicTex.needsUpdate = true;
+      }
+      if (ffwcTex.anisotropy !== aniso) {
+        ffwcTex.anisotropy = aniso;
+        ffwcTex.needsUpdate = true;
+      }
+    },
     dispose: () => {
       classicGeo.dispose();
       ffwcGeo.dispose();

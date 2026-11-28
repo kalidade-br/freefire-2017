@@ -410,14 +410,24 @@ export function createProceduralTextures(
     if (appliedLevel === level && resolvedMaxAniso === lastMaxAniso) return;
     appliedLevel = level;
     lastMaxAniso = resolvedMaxAniso;
+    const anisoTarget =
+      level === 'low'
+        ? 1
+        : level === 'medium'
+          ? Math.min(4, resolvedMaxAniso)
+          : level === 'high'
+            ? Math.min(8, resolvedMaxAniso)
+            : Math.min(16, resolvedMaxAniso);
     const targetMinFilter = THREE.LinearMipmapLinearFilter;
 
     for (let i = 0; i < allTextures.length; i++) {
       const t = allTextures[i];
-      t.anisotropy = 1;
-      t.minFilter = targetMinFilter;
-      t.magFilter = THREE.LinearFilter;
-      t.needsUpdate = true;
+      if (t.anisotropy !== anisoTarget || t.minFilter !== targetMinFilter) {
+        t.anisotropy = anisoTarget;
+        t.minFilter = targetMinFilter;
+        t.magFilter = THREE.LinearFilter;
+        t.needsUpdate = true;
+      }
     }
   };
 

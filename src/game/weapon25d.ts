@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { getMaterialPair } from './materialOptimizer';
 import { WeaponId } from './types';
 
 export interface WeaponImageSpec {
@@ -802,11 +803,22 @@ function getOrCreateCachedWeaponAssets(weaponId: WeaponId): CachedWeaponAssets {
         tex.generateMipmaps = true;
         tex.minFilter = THREE.LinearMipmapLinearFilter;
         tex.magFilter = THREE.LinearFilter;
-        tex.anisotropy = 1;
+        tex.anisotropy = 4;
         tex.needsUpdate = true;
         planeMat.map = tex;
         planeMat.emissiveMap = tex;
         planeMat.needsUpdate = true;
+        const pair = getMaterialPair(planeMat);
+        if (
+          pair?.realistic &&
+          pair.realistic !== (planeMat as unknown) &&
+          (pair.realistic as THREE.MeshStandardMaterial).isMeshStandardMaterial
+        ) {
+          const rm = pair.realistic as THREE.MeshStandardMaterial;
+          rm.map = tex;
+          rm.emissiveMap = tex;
+          rm.needsUpdate = true;
+        }
         fallbackTex.dispose();
       };
       img.onerror = () => {

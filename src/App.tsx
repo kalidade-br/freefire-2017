@@ -51,11 +51,13 @@ import {
 import { BootAndLoadingScreen } from './components/BootAndLoadingScreen';
 import { MainMenuScreen } from './components/MainMenuScreen';
 import { LobbyScreen } from './components/LobbyScreen';
+import winterlandsLobbyBg from './assets/images/winterlands_lobby_bg_1795886930873.jpg';
 import {
   ArsenalModal,
   CharacterModal,
   CreditsModal,
   SettingsModal,
+  VaultModal,
 } from './components/Modals';
 import { SearchingPlayersModal } from './components/SearchingPlayersModal';
 import { GameHud } from './components/GameHud';
@@ -344,6 +346,8 @@ export default function App() {
   const [profileModalSubject, setProfileModalSubject] = useState<ProfileModalSubject | null>(null);
   const [showModeModal, setShowModeModal] = useState(false);
   const [showCharModal, setShowCharModal] = useState(false);
+  const [showVaultModal, setShowVaultModal] = useState(false);
+  const [vaultInitialTab, setVaultInitialTab] = useState<'roupas' | 'avatares' | 'extras'>('roupas');
   const [showArsenalModal, setShowArsenalModal] = useState(false);
   const [arsenalInitialTab, setArsenalInitialTab] = useState<'weapons' | 'avatars'>('weapons');
   const [showRankModal, setShowRankModal] = useState(false);
@@ -1571,19 +1575,19 @@ export default function App() {
 
   return (
     <div className="relative w-screen h-screen overflow-hidden bg-black">
-      {/* Fullscreen Atmospheric Blurred Hangar / Lobby Backdrop behind transparent 3D character canvas */}
+      {/* Fullscreen Winterlands Christmas Lobby Backdrop behind transparent 3D character canvas */}
       {gameState === GameState.LOBBY && (
-        <div className="fixed inset-0 z-0 pointer-events-none overflow-hidden">
+        <div className="fixed inset-0 z-0 pointer-events-none overflow-hidden bg-[#1e2c3a]">
           <img
-            src="/assets/lobby_bg_clean.jpg"
-            alt="Lobby Free Fire"
-            className="w-full h-full object-cover object-center blur-[3px] brightness-[0.58] saturate-[0.76] scale-[1.03]"
+            src={winterlandsLobbyBg}
+            alt="Lobby Free Fire Winterlands"
+            className="w-full h-full object-cover object-center brightness-[0.94] contrast-[1.03]"
           />
           <div
             className="absolute inset-0"
             style={{
               background:
-                'radial-gradient(circle at 32% 48%, rgba(255,220,165,0.10) 0%, rgba(15,24,34,0.48) 55%, rgba(5,9,14,0.78) 100%)',
+                'radial-gradient(circle at 50% 54%, rgba(0,0,0,0) 48%, rgba(8,14,22,0.42) 100%)',
             }}
           />
         </div>
@@ -1669,6 +1673,7 @@ export default function App() {
           account={account}
           party={party}
           invites={invites}
+          onChangeGameVariant={handleChangeGameVariant}
           onChangeGladiadoresFormat={handleChangeGladiadoresFormat}
           onChangeMatchMode={handleChangeMatchMode}
           onChangeRanked={handleChangeRanked}
@@ -1702,10 +1707,10 @@ export default function App() {
             soundEngine.playUiClick();
             setShowCharModal(true);
           }}
-          onOpenStore={() => {
+          onOpenVault={() => {
             soundEngine.playUiClick();
-            setArsenalInitialTab('avatars');
-            setShowArsenalModal(true);
+            setVaultInitialTab('roupas');
+            setShowVaultModal(true);
           }}
           onOpenArsenal={() => {
             soundEngine.playUiClick();
@@ -2035,8 +2040,8 @@ export default function App() {
           onChangeNickname={handleUpdateNickname}
           onOpenCharacter={() => setShowCharModal(true)}
           onOpenAvatars={() => {
-            setArsenalInitialTab('avatars');
-            setShowArsenalModal(true);
+            setVaultInitialTab('avatares');
+            setShowVaultModal(true);
           }}
           onOpenAuth={() => setShowAuthModal(true)}
           onInviteToParty={(accId) => {
@@ -2085,14 +2090,32 @@ export default function App() {
       {showCharModal && (
         <CharacterModal
           config={character}
+          dockedRight={gameState === GameState.LOBBY || gameState === GameState.MATCHMAKING}
+          onChange={handleUpdateCharacter}
+          onOpenVault={() => {
+            setVaultInitialTab('roupas');
+            setShowVaultModal(true);
+          }}
+          onClose={() => {
+            soundEngine.playUiClick();
+            setShowCharModal(false);
+          }}
+        />
+      )}
+
+      {showVaultModal && (
+        <VaultModal
+          config={character}
+          initialTab={vaultInitialTab}
           unlockedAvatars={profile.unlockedAvatars}
           s1PeakRankPoints={Math.max(profile.rankPoints, profile.s1PeakRankPoints ?? 0)}
           dockedRight={gameState === GameState.LOBBY || gameState === GameState.MATCHMAKING}
           onSelectAvatar={(av) => void handleSelectAvatar(av)}
           onChange={handleUpdateCharacter}
+          onOpenCharacters={() => setShowCharModal(true)}
           onClose={() => {
             soundEngine.playUiClick();
-            setShowCharModal(false);
+            setShowVaultModal(false);
           }}
         />
       )}

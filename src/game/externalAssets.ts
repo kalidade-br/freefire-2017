@@ -29,7 +29,7 @@ function registerSpecGlossPlugin(loader: GLTFLoader): void {
     getMaterialType: (materialIndex: number) => {
       const matDef = parser.json.materials?.[materialIndex];
       if (matDef?.extensions?.KHR_materials_pbrSpecularGlossiness) {
-        return THREE.MeshLambertMaterial;
+        return THREE.MeshStandardMaterial;
       }
       return null;
     },
@@ -51,6 +51,13 @@ function registerSpecGlossPlugin(loader: GLTFLoader): void {
           materialParams.transparent = true;
         }
       }
+
+      const gloss = typeof ext.glossinessFactor === 'number' ? ext.glossinessFactor : 0.35;
+      materialParams.roughness = THREE.MathUtils.clamp(1 - gloss, 0.15, 0.92);
+      const specMax = Array.isArray(ext.specularFactor)
+        ? Math.max(ext.specularFactor[0], ext.specularFactor[1], ext.specularFactor[2])
+        : 0.25;
+      materialParams.metalness = THREE.MathUtils.clamp(specMax * 0.35, 0.02, 0.45);
 
       if (ext.diffuseTexture) {
         await parser.assignTexture(
@@ -89,7 +96,7 @@ function loadGlbScene(loader: GLTFLoader, url: string): Promise<THREE.Group | nu
 
 const FOLIAGE_MAT_RE = /grass|foliage|leaf|leaves|bush|tree|palm|shrub|vine|fern/i;
 
-function convertGlbMaterialToClassic(
+function prepareGlbMaterial(
   mat: THREE.Material,
   meshName: string,
   cache: Map<THREE.Material, THREE.Material>,
@@ -102,38 +109,33 @@ function convertGlbMaterialToClassic(
   if (map) {
     if (map.colorSpace !== THREE.SRGBColorSpace) {
       map.colorSpace = THREE.SRGBColorSpace;
+      map.needsUpdate = true;
     }
-    map.anisotropy = 1;
-    map.needsUpdate = true;
   }
-
-  // Strip unused heavy PBR texture slots to free GPU memory on mobile
-  const extraTexKeys = ['normalMap', 'roughnessMap', 'metalnessMap', 'aoMap', 'bumpMap', 'emissiveMap'] as const;
-  for (let k = 0; k < extraTexKeys.length; k++) {
-    const tex = (pbr as unknown as Record<string, THREE.Texture | null | undefined>)[extraTexKeys[k]];
-    if (tex && tex !== map) tex.dispose();
+  if (pbr.emissiveMap && pbr.emissiveMap.colorSpace !== THREE.SRGBColorSpace) {
+    pbr.emissiveMap.colorSpace = THREE.SRGBColorSpace;
+    pbr.emissiveMap.needsUpdate = true;
   }
 
   const isFoliage = FOLIAGE_MAT_RE.test(mat.name) || FOLIAGE_MAT_RE.test(meshName);
-  const color = pbr.color ? pbr.color.clone() : new THREE.Color(0xffffff);
-  const commonParams = {
-    name: mat.name,
-    color,
-    map,
-    transparent: mat.transparent,
-    opacity: mat.opacity,
-    alphaTest: mat.alphaTest,
-    side: mat.side,
-    vertexColors: mat.vertexColors,
-  };
+  if (isFoliage) {
+    const basicMat = new THREE.MeshBasicMaterial({
+      name: mat.name,
+      color: pbr.color ? pbr.color.clone() : new THREE.Color(0xffffff),
+      map,
+      transparent: mat.transparent,
+      opacity: mat.opacity,
+      alphaTest: mat.alphaTest,
+      side: mat.side,
+      vertexColors: mat.vertexColors,
+    });
+    cache.set(mat, basicMat);
+    mat.dispose();
+    return basicMat;
+  }
 
-  const nextMat = isFoliage
-    ? new THREE.MeshBasicMaterial(commonParams)
-    : new THREE.MeshLambertMaterial(commonParams);
-
-  cache.set(mat, nextMat);
-  mat.dispose();
-  return nextMat;
+  cache.set(mat, mat);
+  return mat;
 }
 
 function prepareModelMaterials(
@@ -164,13 +166,13 @@ function prepareModelMaterials(
           if (options?.hideWatermark && /^Text_Material/i.test(mat.name)) {
             mesh.visible = false;
           }
-          mesh.material[i] = convertGlbMaterialToClassic(mat, mesh.name, matCache);
+          mesh.material[i] = prepareGlbMaterial(mat, mesh.name, matCache);
         }
       } else if (mesh.material) {
         if (options?.hideWatermark && /^Text_Material/i.test(mesh.material.name)) {
           mesh.visible = false;
         }
-        mesh.material = convertGlbMaterialToClassic(mesh.material, mesh.name, matCache);
+        mesh.material = prepareGlbMaterial(mesh.material, mesh.name, matCache);
       }
     }
   });
