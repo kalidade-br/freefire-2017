@@ -393,21 +393,32 @@ interface BuildingPrototype {
 
 const BUILDING_PROTOTYPE_SPECS: BuildingPrototypeSpec[] = [
   { id: 'casagod_peak', anchorRe: /^wall\.042_wood_house_01_D\.068/i, shortW: 16.9, longD: 26.6, h: 10.6 },
-  { id: 'galpao_mill', anchorRe: /^building_LOD0\.000_metal_01_D\.013/i, shortW: 33.3, longD: 36.3, h: 14.5 },
-  { id: 'galpao_metal', anchorRe: /^building_LOD0\.001_metal_01_D\.018/i, shortW: 33.3, longD: 36.3, h: 14.5 },
+  { id: 'galpao_mill', anchorRe: /^building_LOD0\.000_metal_01_D\.013/i, shortW: 33.5, longD: 36.3, h: 14.5 },
+  { id: 'galpao_metal', anchorRe: /^building_LOD0\.001_metal_01_D\.018/i, shortW: 33.6, longD: 36.4, h: 14.5 },
   { id: 'small_hangar', anchorRe: /^small_hangar_L_small hangar/i, shortW: 27.2, longD: 38.1, h: 11.8 },
+  { id: 'building_kota', anchorRe: /^building\.004_wood_house_01_D\.103/i, shortW: 11.1, longD: 28.7, h: 9.1 },
+  { id: 'house_school', anchorRe: /^house\.011_wood_house_01_D\.061/i, shortW: 14.5, longD: 19.6, h: 9.2 },
   { id: 'casa_l', anchorRe: /^CommonBuilding_House_D_LOD0\.001/i, shortW: 14.8, longD: 22.7, h: 5.9 },
-  { id: 'sobrado_f', anchorRe: /^CommonBuilding_House_F_B\.005/i, shortW: 15.4, longD: 15.5, h: 8.3 },
+  { id: 'sobrado_f', anchorRe: /^CommonBuilding_House_F_B\.005/i, shortW: 15.5, longD: 15.5, h: 8.3 },
   { id: 'house_c', anchorRe: /^Common_HouseC_LOD0_concrete/i, shortW: 13.7, longD: 13.7, h: 6.2 },
   { id: 'house_b', anchorRe: /^Common_HouseB_LOD0\.005/i, shortW: 13.7, longD: 14.0, h: 5.2 },
-  { id: 'house_single', anchorRe: /^house\.005/i, shortW: 6.9, longD: 12.8, h: 4.8 },
+  { id: 'house_single', anchorRe: /^house\.005/i, shortW: 6.9, longD: 12.8, h: 5.8 },
+  { id: 'house_wood_sq', anchorRe: /^house\.008_wood_house_01_D\.060/i, shortW: 7.0, longD: 12.9, h: 5.8 },
+  { id: 'house_wood_narrow', anchorRe: /^house\.012_wood_house_01_D\.060/i, shortW: 6.8, longD: 12.8, h: 5.8 },
   { id: 'house_rimnam', anchorRe: /^House\.002_wood/i, shortW: 6.5, longD: 7.0, h: 5.8 },
+  { id: 'building_b', anchorRe: /^Building_B_LOD0\.001_metal/i, shortW: 7.8, longD: 10.8, h: 10.5 },
+  { id: 'building_damage', anchorRe: /^Building_Damage_02_LOD0\.000/i, shortW: 11.5, longD: 12.4, h: 5.5 },
+  { id: 'hangar_sq', anchorRe: /^Hangar\.001_metal_01_D/i, shortW: 6.2, longD: 11.9, h: 6.8 },
   { id: 'warehouse', anchorRe: /^Warehouse_LOD0_M/i, shortW: 14.5, longD: 17.0, h: 5.2 },
   { id: 'garage', anchorRe: /^Garage\.024/i, shortW: 10.2, longD: 15.9, h: 3.8 },
+  { id: 'mesh_shed', anchorRe: /^Mesh Object_con03_d_0/i, shortW: 9.4, longD: 14.6, h: 3.1 },
+  { id: 'tent_interior', anchorRe: /^Tent1_interior_LOD0\.002/i, shortW: 8.2, longD: 10.8, h: 3.3 },
   { id: 'petrol', anchorRe: /^Petrol_Station_LOD0\.000/i, shortW: 7.3, longD: 8.2, h: 3.7 },
-  { id: 'logcabin', anchorRe: /^Logcabin_LOD0\.002_wood/i, shortW: 3.1, longD: 5.8, h: 3.3 },
-  { id: 'outpost', anchorRe: /^Military outpost_LOD0\.001/i, shortW: 5.0, longD: 5.3, h: 6.4 },
-  { id: 'enterance', anchorRe: /^enterance_house_metal/i, shortW: 3.4, longD: 5.3, h: 2.8 },
+  { id: 'watchtower', anchorRe: /^Tower_LOD0_concrete_wall_05_D/i, shortW: 4.4, longD: 5.8, h: 13.7 },
+  { id: 'logcabin', anchorRe: /^Logcabin_LOD0\.002_wood/i, shortW: 5.8, longD: 6.3, h: 3.3 },
+  { id: 'outpost', anchorRe: /^Military outpost_LOD0\.001/i, shortW: 5.0, longD: 5.4, h: 6.4 },
+  { id: 'enterance', anchorRe: /^enterance_house_metal/i, shortW: 3.6, longD: 5.4, h: 2.8 },
+  { id: 'building_office', anchorRe: /^Building_office_LOD0\.002_metal/i, shortW: 2.6, longD: 5.0, h: 2.9 },
   { id: 'ind3', anchorRe: /^ind3_building4_concrete_wall_04/i, shortW: 9.4, longD: 23.8, h: 6.6 },
   { id: 'building_ind28', anchorRe: /^building\.005_concrete/i, shortW: 18.4, longD: 24.2, h: 5.8 },
   { id: 'building_tower', anchorRe: /^Building_LOD0\.003_metal/i, shortW: 9.0, longD: 10.5, h: 10.4 },
@@ -415,7 +426,7 @@ const BUILDING_PROTOTYPE_SPECS: BuildingPrototypeSpec[] = [
 ];
 
 const PROTO_EXCLUDE_RE =
-  /terrain|highway|airport_road|p_road|road|runway|unsurfacedroad|tree|palm|pine|leaf|leave|trunk|grass|bush|shrub|vine|fern|fence|sandbag|lamp|vehicle|stone bridge|bridge|water|sea|ocean|Text_Material|L_DTS_CementFactory_ground|L_Mast1|S_Locker|S_Wooden_box|S_PF_Cargo|WeaponBox|Palette|Box001|Cargo_container|Oil_tank|PvP_Bio|L_ind3_electricbox|TrashBin/i;
+  /terrain|highway|airport_road|p_road|road|runway|unsurfacedroad|tree|palm|pine|leaf|leave|trunk|grass|bush|shrub|vine|fern|fence|sandbag|lamp|vehicle|stone bridge|bridge|water|sea|ocean|Text_Material|L_DTS_CementFactory_ground|L_Mast1|S_Locker|S_Wooden_box|S_PF_Cargo|WeaponBox|Palette|Box001|Cargo_container|Oil_tank|PvP_Bio|L_ind3_electricbox|TrashBin|L_UNIConcrete_wall_v1|L_UNIConcrete_fence_v1|L_Concrete_fence|L_fence_b|fenceMetalLow/i;
 
 function computeMeshObbXZ(
   meshes: THREE.Mesh[],
@@ -533,10 +544,12 @@ function extractInteriorBuildingPrototypes(
     const obb = computeMeshObbXZ([anchor.mesh]);
     const cosL = Math.cos(obb.longYaw);
     const sinL = Math.sin(obb.longYaw);
-    const halfShort = obb.shortW * 0.5 + 2.0;
-    const halfLong = obb.longD * 0.5 + 2.0;
+    const padXZ = spec.id === 'tent_interior' || spec.id === 'building_office' || spec.id === 'watchtower' ? 0.55 : 2.0;
+    const halfShort = obb.shortW * 0.5 + padXZ;
+    const halfLong = obb.longD * 0.5 + padXZ;
     const maxDiag = Math.hypot(obb.shortW, obb.longD) + 6.5;
     const baseY = obb.minY;
+    let clusterTopY = obb.maxY;
 
     const clusterMeshes: THREE.Mesh[] = [];
     const seenPositions: Array<{ cx: number; cy: number; cz: number; sx: number; sy: number; sz: number; isLod1: boolean }> = [];
@@ -545,7 +558,13 @@ function extractInteriorBuildingPrototypes(
       const item = allBounds[i];
       if (item.source !== anchorEntry.source) continue;
       const b = item.info;
-      if (b.mesh !== anchor.mesh && PROTO_EXCLUDE_RE.test(b.mesh.name)) continue;
+      if (b.mesh !== anchor.mesh) {
+        if (PROTO_EXCLUDE_RE.test(b.mesh.name)) continue;
+        if (spec.id !== 'building_office' && /^Building_office/i.test(b.mesh.name)) continue;
+        if (spec.id !== 'logcabin' && /^Logcabin/i.test(b.mesh.name)) continue;
+        if (spec.id !== 'watchtower' && /^Tower_LOD0/i.test(b.mesh.name)) continue;
+        if (spec.id !== 'tent_interior' && /^(Tent1_interior|Cammo_tent)/i.test(b.mesh.name)) continue;
+      }
       if (b.minY < baseY - 1.35 || b.maxY > obb.maxY + 4.5) continue;
       if (b.mesh !== anchor.mesh && Math.max(b.sx, b.sz) > maxDiag) continue;
 
@@ -568,6 +587,7 @@ function extractInteriorBuildingPrototypes(
       }
       seenPositions.push({ cx: b.cx, cy: b.cy, cz: b.cz, sx: b.sx, sy: b.sy, sz: b.sz, isLod1: b.isLod1 });
       clusterMeshes.push(b.mesh);
+      if (b.maxY > clusterTopY) clusterTopY = b.maxY;
     }
 
     if (clusterMeshes.length === 0) continue;
@@ -598,7 +618,7 @@ function extractInteriorBuildingPrototypes(
       id: spec.id,
       shortW: obb.shortW,
       longD: obb.longD,
-      h: Math.max(spec.h, obb.maxY - baseY),
+      h: Math.max(spec.h, clusterTopY - baseY),
       group: protoGroup,
     });
   }
@@ -616,132 +636,162 @@ function matchBuildingPrototype(
   protos: Map<string, BuildingPrototype>,
 ): BuildingPrototype | null {
   const aspect = longD / Math.max(0.5, shortW);
-  const isIndustrialZone =
-    (cx < -440 && cz < -100) ||
-    (cx > -240 && cx < 180 && cz > 160 && cz < 540) ||
-    (cx > 340 && cz > -60 && cz < 180) ||
-    (Math.abs(cx) < 160 && cz < -320);
-  const isTownCoastal = cx > 120 && cz > 420; // Sentosa & South coast
-  const isWoodVillage =
-    (cx < -310 && cz > -240 && cz < 400) || // Rim Nam / Graveyard / West coast
-    (cx > 350 && cz < -40) || // Cape Town / Keraton
-    isTownCoastal;
+  const spatialSeed = Math.abs(Math.round(cx * 0.17 + cz * 0.11));
+  const pick = (ids: string[]): BuildingPrototype | null => {
+    const avail = ids.filter((k) => protos.has(k));
+    return avail.length > 0 ? protos.get(avail[(compIdx + spatialSeed) % avail.length])! : null;
+  };
 
-  // Towering unique landmarks (>24m: Bimasakti/Radio towers, Power Plant, Dam, Observatorio Dome) stay as landmarks
-  if (h >= 24.0) return null;
+  // Accurate Bermuda zone classification (keeping Pochinok residential, Factory/Mars/Hangar/Shipyard industrial)
+  const isIndustrialZone =
+    (cx < -460 && cz < -180) || // Shipyard west docks
+    (cx > -45 && cx < 380 && cz > 210 && cz < 520) || // Factory & Mars Electric strip
+    (cx > 330 && cz > -60 && cz < 180) || // Hangar / Aeroporto
+    (cx > 380 && cx < 565 && cz <= -60 && cz > -290) || // Mill industrial ridge
+    (Math.abs(cx) < 160 && cz < -320); // Shipyard / Mill north
+  const isTownCoastal = cx > 60 && cz > 520; // Sentosa & South coast
+  const isWoodVillage =
+    (cx > -320 && cx < -40 && cz > 30 && cz < 380) || // Pochinok & Katulistiwa
+    (cx < -310 && cz > -200 && cz < 400) || // Rim Nam / Graveyard / West coast
+    (cx >= 565 && cz < -40) || // Keraton East
+    isTownCoastal;
+  const isGraveyardZone = cx < -480 && cz > 60 && cz < 360;
+
+  // Towering unique landmarks (>=23m above ground: Bimasakti/Radio towers, Power Plant, Dam, Observatorio Dome)
+  if (h >= 23.0) return null;
   // Mega compounds (>42 x 48m: Radar Dome, Dam walls, Shipyard main dock) cannot be replaced by single houses
   if (longD > 48.0 || shortW > 42.0) return null;
 
-  // 1. Giant Galpões & Hangars (25-42 x 31-48)
+  // 1. Giant Galpões & Hangars (19.5-42 x 30.5-48)
   if (longD >= 30.5 && shortW >= 19.5) {
     if (h >= 16.5 && shortW >= 26.0 && !isIndustrialZone && protos.has('casagod_peak')) {
       return protos.get('casagod_peak')!;
     }
     if (isIndustrialZone) {
-      if (protos.has('small_hangar') && compIdx % 3 === 0) return protos.get('small_hangar')!;
-      if (protos.has('galpao_mill') && compIdx % 2 === 0) return protos.get('galpao_mill')!;
-      if (protos.has('galpao_metal')) return protos.get('galpao_metal')!;
+      const m = pick(['small_hangar', 'galpao_mill', 'galpao_metal']);
+      if (m) return m;
     }
-    if (protos.has('galpao_mill')) return protos.get('galpao_mill')!;
-    if (protos.has('casagod_peak')) return protos.get('casagod_peak')!;
+    return pick(['galpao_mill', 'casagod_peak', 'galpao_metal']);
   }
 
-  // 2. Casa God (2-story Wood/Concrete Mansions) & Large Hangars (17-29 x 22-30.5)
+  // 2. Large 2-Story Mansions, School-Sized Halls, & Hangars (15.5-29 x 22-30.5)
   if (longD >= 22.0 && shortW >= 15.5) {
-    if (!isIndustrialZone && protos.has('casagod_peak')) {
-      return protos.get('casagod_peak')!;
+    if (isIndustrialZone && h <= 5.5) {
+      const lowInd = pick(['building_ind28', 'warehouse', 'tent_interior']);
+      if (lowInd) return lowInd;
     }
     if (isIndustrialZone) {
-      if (protos.has('galpao_mill') && shortW >= 22.0) return protos.get('galpao_mill')!;
-      if (protos.has('hangar01') && compIdx % 2 === 0) return protos.get('hangar01')!;
-      if (protos.has('building_ind28')) return protos.get('building_ind28')!;
+      if (shortW >= 22.0 && protos.has('galpao_mill')) return protos.get('galpao_mill')!;
+      const m = pick(['hangar01', 'building_ind28', 'building_kota']);
+      if (m) return m;
     }
-    if (protos.has('casagod_peak')) return protos.get('casagod_peak')!;
-    if (protos.has('casa_l')) return protos.get('casa_l')!;
+    if (shortW <= 17.5 && protos.has('house_school') && (compIdx + spatialSeed) % 2 === 0) {
+      return protos.get('house_school')!;
+    }
+    return pick(['casagod_peak', 'building_kota', 'house_school', 'casa_l']);
   }
 
-  // 3. Large Hangars & Industrial Halls (~14.5-19 x 19.5-22)
-  if (longD >= 19.5 && shortW >= 14.5) {
+  // 3. Large Hangars, 2-Story School Halls & Kota Mansions (9.0-19.5 x 19.0-30.5)
+  if (longD >= 19.0 && shortW >= 9.0) {
     if (isIndustrialZone) {
-      if (protos.has('hangar01') && compIdx % 2 === 0) return protos.get('hangar01')!;
-      if (protos.has('building_ind28')) return protos.get('building_ind28')!;
-      if (protos.has('warehouse')) return protos.get('warehouse')!;
+      const m =
+        shortW < 14.0
+          ? pick(['ind3', 'building_kota', 'hangar01'])
+          : pick(['hangar01', 'building_ind28', 'building_kota', 'warehouse']);
+      if (m) return m;
     }
-    if (shortW >= 17.5 && protos.has('casagod_peak')) return protos.get('casagod_peak')!;
-    if (protos.has('casa_l')) return protos.get('casa_l')!;
-    if (protos.has('sobrado_f')) return protos.get('sobrado_f')!;
+    if (shortW >= 16.2) {
+      return pick(['casagod_peak', 'building_kota', 'casa_l']);
+    }
+    if (h >= 7.5 && shortW <= 15.8) {
+      return pick(['house_school', 'house_school', 'casa_l', 'building_kota']);
+    }
+    return pick(['casa_l', 'house_school', 'sobrado_f']);
   }
 
-  // 4. Rectangular Casa L / Industrial Hall / Long Narrow Buildings (~5.6-15.5 x 19.5-30.5)
-  if (longD >= 19.5 && shortW >= 5.6 && shortW < 15.5) {
-    if (isIndustrialZone && protos.has('ind3')) return protos.get('ind3')!;
-    if (shortW >= 8.2 && protos.has('casa_l')) return protos.get('casa_l')!;
-    if (protos.has('ind3')) return protos.get('ind3')!;
-    if (protos.has('house_single')) return protos.get('house_single')!;
+  // 4. Long Narrow Concrete Halls (5.2-9.0 x 19.0-30.5)
+  if (longD >= 19.0 && shortW >= 5.2 && shortW < 9.0) {
+    if (isIndustrialZone) return pick(['ind3', 'building_kota', 'hangar_sq']);
+    return pick(['ind3', 'house_school', 'casa_l', 'house_single']);
   }
 
-  // 5. Classic Casa L / Long Multi-Room Houses (~9.2-17.5 x 16.2-19.5)
-  if (longD >= 16.2 && longD <= 19.6 && shortW >= 9.2 && shortW <= 17.5) {
-    if (isIndustrialZone && h < 7.0 && protos.has('warehouse')) return protos.get('warehouse')!;
-    if (protos.has('casa_l')) return protos.get('casa_l')!;
-    if (protos.has('sobrado_f')) return protos.get('sobrado_f')!;
+  // 5. Watchtowers & Tall Compact 2-Story Towers (~3.8-10.5 x 4.5-11.8, h >= 8.4m)
+  if (shortW >= 3.8 && shortW <= 10.5 && longD >= 4.5 && longD <= 11.8 && h >= 8.4) {
+    if (shortW <= 6.8 && longD <= 8.5 && protos.has('watchtower')) {
+      return protos.get('watchtower')!;
+    }
+    return pick(['building_tower', 'building_b', 'watchtower']);
   }
 
-  // 6. Square Two-Story Sobrado / Wooden-Trim Houses / Warehouses (~10.6-19.5 x 10.8-19.6)
-  if (shortW >= 10.6 && longD >= 10.8 && longD <= 19.6 && aspect <= 1.48) {
+  // 6. Classic Casa L, School Hall & Low Industrial Docks (~9.0-17.5 x 16.0-19.0)
+  if (longD >= 16.0 && longD < 19.0 && shortW >= 9.0 && shortW <= 17.5) {
+    if (h <= 5.2) {
+      return pick(['warehouse', 'garage', 'mesh_shed', 'house_b']);
+    }
+    if (isIndustrialZone && h < 7.5) return pick(['warehouse', 'hangar_sq', 'garage']);
+    if (h >= 9.0) return pick(['house_school', 'casa_l', 'sobrado_f']);
+    return pick(['casa_l', 'sobrado_f', 'house_b']);
+  }
+
+  // 7. Square Two-Story Sobrado, Building_B, Ruined & Village Houses (~10.4-16.5 x 10.4-16.0, aspect <= 1.48)
+  if (shortW >= 10.4 && longD >= 10.4 && longD < 16.5 && aspect <= 1.48) {
     if (isIndustrialZone) {
-      if (shortW >= 17.0 && h >= 8.5 && protos.has('building_ind28')) return protos.get('building_ind28')!;
-      if (protos.has('warehouse')) return protos.get('warehouse')!;
+      if (shortW >= 15.0 && h >= 8.5 && protos.has('building_ind28')) return protos.get('building_ind28')!;
+      return pick(['warehouse', 'hangar_sq', 'building_b']);
     }
-    if (h >= 7.8 && protos.has('sobrado_f')) {
-      const tallPool = ['sobrado_f', 'house_c', 'sobrado_f'].filter((k) => protos.has(k));
-      if (tallPool.length > 0) return protos.get(tallPool[compIdx % tallPool.length])!;
+    if (isGraveyardZone && h <= 6.8 && protos.has('building_damage') && (compIdx + spatialSeed) % 2 === 0) {
+      return protos.get('building_damage')!;
     }
-    const pool = ['house_b', 'house_c', 'sobrado_f', 'house_single'].filter((k) => protos.has(k));
-    if (pool.length > 0) {
-      return protos.get(pool[compIdx % pool.length])!;
+    if (shortW <= 12.8 && longD <= 13.4 && h >= 8.2) {
+      return pick(['building_b', 'building_tower', 'sobrado_f']);
     }
-  }
-
-  // 7. Garages & Tall Village Houses (~7.6-12.2 x 13.5-18.5)
-  if (shortW >= 7.6 && shortW <= 12.2 && longD >= 13.5 && longD <= 18.5 && h <= 14.5) {
-    if (h >= 9.0 && protos.has('sobrado_f')) return protos.get('sobrado_f')!;
-    if (protos.has('garage') && (isIndustrialZone || compIdx % 3 === 0)) return protos.get('garage')!;
-    if (protos.has('house_single')) return protos.get('house_single')!;
-    if (protos.has('house_b')) return protos.get('house_b')!;
-  }
-
-  // 8. Watchtowers (~6.5-12.5 x 7-13.5, tall 11.2-23.9m)
-  if (shortW >= 6.5 && shortW <= 12.5 && longD >= 7.0 && longD <= 13.5 && h >= 11.2 && h < 24.0) {
-    if (protos.has('building_tower')) return protos.get('building_tower')!;
-  }
-
-  // 9. Medium Rectangular Wooden & Village Houses (~5.5-10.6 x 9.5-16.2)
-  if (shortW >= 5.5 && shortW <= 10.6 && longD >= 9.5 && longD <= 16.2) {
-    if (h >= 9.2 && shortW >= 7.5 && protos.has('sobrado_f')) return protos.get('sobrado_f')!;
-    if (protos.has('house_single')) return protos.get('house_single')!;
-    if (protos.has('house_rimnam')) return protos.get('house_rimnam')!;
-  }
-
-  // 10. Wooden Village Houses, Stilt Houses & Occasional Postos (~4.9-10.5 x 6.5-10.8)
-  if (shortW >= 4.9 && shortW <= 10.5 && longD >= 6.5 && longD <= 10.8) {
-    if (shortW >= 7.0 && compIdx % 7 === 0 && protos.has('petrol')) return protos.get('petrol')!;
-    if (isWoodVillage || compIdx % 3 !== 2) {
-      if (protos.has('house_rimnam')) return protos.get('house_rimnam')!;
+    if (h >= 7.8) {
+      return pick(['sobrado_f', 'house_c', 'building_b', 'sobrado_f']);
     }
-    if (protos.has('logcabin') && shortW <= 6.8) return protos.get('logcabin')!;
-    if (protos.has('house_single')) return protos.get('house_single')!;
-    if (protos.has('house_rimnam')) return protos.get('house_rimnam')!;
+    return pick(['house_b', 'house_c', 'house_wood_sq', 'house_single']);
   }
 
-  // 11. Small Wooden Cabins / Outposts / Guaritas (~2.4-6.4 x 3.2-8.5)
-  if (shortW >= 2.4 && shortW <= 6.4 && longD >= 3.2 && longD <= 8.5) {
+  // 8. Hangar_sq, Garages, Sheds & Medium-Tall Houses (~6.0-12.2 x 11.8-18.9)
+  if (shortW >= 6.0 && shortW <= 12.2 && longD >= 11.8 && longD < 19.0) {
+    if (h <= 5.2) {
+      return pick(['mesh_shed', 'garage', 'tent_interior', 'house_wood_narrow']);
+    }
+    if (isIndustrialZone || (shortW <= 7.2 && longD <= 13.0)) {
+      return pick(['hangar_sq', 'garage', 'house_wood_narrow']);
+    }
+    if (h >= 9.2 && shortW >= 8.2) {
+      return pick(['building_b', 'sobrado_f', 'house_school']);
+    }
+    if ((compIdx + spatialSeed) % 5 === 0 && protos.has('garage')) return protos.get('garage')!;
+    return pick(['house_single', 'house_wood_sq', 'house_wood_narrow']);
+  }
+
+  // 9. Medium Rectangular Wooden & Village Houses (~5.2-10.5 x 9.0-12.0)
+  if (shortW >= 5.2 && shortW <= 10.5 && longD >= 9.0 && longD < 12.0) {
+    if (isIndustrialZone && h <= 5.5 && protos.has('tent_interior')) {
+      return protos.get('tent_interior')!;
+    }
+    if (h >= 8.5) return pick(['building_b', 'sobrado_f']);
+    return pick(['house_single', 'house_wood_narrow', 'house_wood_sq', 'house_rimnam']);
+  }
+
+  // 10. Wooden Village Houses, Stilt Houses & Petrol Postos (~4.9-10.5 x 6.5-9.0)
+  if (shortW >= 4.9 && shortW <= 10.5 && longD >= 6.5 && longD < 9.0) {
+    if (shortW >= 7.0 && (compIdx + spatialSeed) % 7 === 0 && protos.has('petrol')) return protos.get('petrol')!;
+    if (isIndustrialZone && protos.has('hangar_sq') && (compIdx + spatialSeed) % 2 === 0) return protos.get('hangar_sq')!;
+    if (isWoodVillage || (compIdx + spatialSeed) % 3 !== 2) {
+      return pick(['house_rimnam', 'house_wood_narrow', 'house_single']);
+    }
+    if (shortW <= 6.8 && protos.has('logcabin')) return protos.get('logcabin')!;
+    return pick(['house_single', 'house_rimnam']);
+  }
+
+  // 11. Small Wooden Cabins / Offices / Outposts (~2.4-6.8 x 3.2-9.0)
+  if (shortW >= 2.4 && shortW <= 6.8 && longD >= 3.2 && longD < 9.0) {
+    if (h >= 8.2 && protos.has('watchtower')) return protos.get('watchtower')!;
     if (h >= 5.2 && protos.has('outpost')) return protos.get('outpost')!;
-    if (isIndustrialZone && compIdx % 2 === 0 && protos.has('enterance')) return protos.get('enterance')!;
-    if (protos.has('logcabin')) return protos.get('logcabin')!;
-    if (protos.has('house_rimnam') && longD >= 6.0) return protos.get('house_rimnam')!;
-    if (protos.has('enterance')) return protos.get('enterance')!;
-    if (protos.has('outpost')) return protos.get('outpost')!;
+    if (isIndustrialZone) return pick(['building_office', 'enterance', 'outpost']);
+    return pick(['logcabin', 'house_rimnam', 'enterance', 'building_office']);
   }
 
   return null;
@@ -1267,17 +1317,23 @@ function integrateBermuda2Remastered(
       continue;
     }
 
+    const centerTerrY = combinedTerrainGrid.sampleMaxY(comp.cx, comp.cz);
+    // Use height above local terrain when hillside foundations skirt deep downward
+    const effectiveH =
+      centerTerrY !== null
+        ? Math.min(comp.h, Math.max(comp.h * 0.45, comp.maxY - centerTerrY))
+        : comp.h;
+
     const proto = matchBuildingPrototype(
       comp.shortW,
       comp.longD,
-      comp.h,
+      effectiveH,
       comp.cx,
       comp.cz,
       i,
       prototypes,
     );
 
-    const centerTerrY = combinedTerrainGrid.sampleMaxY(comp.cx, comp.cz);
     if (proto) {
       comp.removed = true;
       comp.replaced = true;

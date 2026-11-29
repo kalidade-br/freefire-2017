@@ -11,7 +11,7 @@ function makeCanvas(size: number): [HTMLCanvasElement, CanvasRenderingContext2D]
 
 function finalizeTexture(
   canvas: HTMLCanvasElement,
-  anisotropy: number,
+  _anisotropy: number,
   repeatX = 1,
   repeatY = 1,
 ): THREE.CanvasTexture {

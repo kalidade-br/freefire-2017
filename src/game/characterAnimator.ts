@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { FFModelId, getAimPoseQuats, getModelAssetPack } from './adamAssets';
+import { getAimPoseQuats, getModelAssetPack } from './adamAssets';
 import { CharacterRig } from './characterBuilder';
 import { PlayerStance } from './types';
 
@@ -342,8 +342,6 @@ export class CharacterAnimator {
   private airTime = 0;
   private jumpCancelled = false;
   private jumpStartMoving = false;
-  private wasCrouch = false;
-  private crouchFast = false;
   private spineFwdTarget = 0.19;
 
   public triggerFire(): void {
@@ -395,8 +393,6 @@ export class CharacterAnimator {
     this.airTime = 0;
     this.jumpCancelled = false;
     this.jumpStartMoving = false;
-    this.wasCrouch = false;
-    this.crouchFast = false;
     this.spineFwdTarget = 0.19;
   }
 
@@ -1876,9 +1872,6 @@ export class CharacterAnimator {
       this.jumpCancelled = false;
     }
     this.wasGrounded = input.isGrounded;
-    const isCrouchInput = input.stance === 'crouch';
-    this.crouchFast = isCrouchInput || this.wasCrouch;
-    this.wasCrouch = isCrouchInput;
 
     const turnRate = input.turnDeltaRad ?? 0;
     this.turnBank = THREE.MathUtils.damp(

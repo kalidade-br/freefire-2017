@@ -36,7 +36,6 @@ class VoiceChatManager {
   private micMuted = false;
   private inCall = false;
   private localAccountId: number | null = null;
-  private currentContextKey: string | null = null;
 
   // Audio Analysis for VAD (Voice Activity Detection)
   private audioCtx: AudioContext | null = null;
@@ -89,7 +88,6 @@ class VoiceChatManager {
     this.localAccountId = accountId;
     if (accountId === null) {
       this.teammates.clear();
-      this.currentContextKey = null;
       this.stopCall();
       return;
     }
@@ -433,11 +431,9 @@ class VoiceChatManager {
   }
 
   private syncTeamMembers(
-    contextKey: string,
+    _contextKey: string,
     members: Array<{ accountId: number; nickname: string }>,
   ): void {
-    this.currentContextKey = contextKey;
-
     const activeIds = new Set<number>();
     this.teammates.clear();
 

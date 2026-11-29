@@ -51,7 +51,6 @@ import {
   WAIT_LOBBY_ORIGIN,
 } from '../game/worldBuilder';
 import {
-  IconAmmoSvg,
   IconBackpackSvg,
   IconCoinSvg,
   IconCrouchSvg,

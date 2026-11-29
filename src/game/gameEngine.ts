@@ -23,7 +23,6 @@ import { createProceduralTextures, ProceduralTextureSet } from './textures';
 import type {
   AirplaneRouteSync,
   ClientMatchStatePush,
-  GladiadoresRoomSync,
   MatchRoomAction,
   MatchRoomJoinInfo,
   MatchRoomSnapshot,
@@ -572,8 +571,6 @@ export class BattleRoyaleEngine {
     opacity: 0.78,
   });
   private healRingMesh: THREE.Mesh;
-  private lastGunfightX = 0;
-  private lastGunfightZ = 0;
   private lastGunfightTimer = 0;
   private launchPadFlightTimer = 0;
   private autoLootTimer = 0;
@@ -613,15 +610,12 @@ export class BattleRoyaleEngine {
   private wasAiming = false;
   private lockedTargetId: string | null = null;
   private aimRelockBlockedUntilRelease = false;
-  private lockedTargetWasStanding = false;
   private aimBreakAccum = 0;
   private pullingUpTimer = 0;
   private bugDoCapaTimer = 0;
   private wasLockedWhileCrouched = false;
   private crouchLockedTargetId: string | null = null;
-  private crouchLockedDist = 20;
   private aimLockedTarget = false;
-  private aimEnemyLockedTarget = false;
   private aimAssistActive = false;
   private aimFocusZone: 'chest' | 'neck' | 'head' = 'chest';
   private recentUpDragSum = 0;
@@ -699,7 +693,6 @@ export class BattleRoyaleEngine {
   private wasFireDown = false;
   private reloadTimer = 0;
   private isReloading = false;
-  private footstepAccum = 0;
   private damagePopupStagger = 0;
 
   // Match / Flight / Safe Zone timers
@@ -718,7 +711,6 @@ export class BattleRoyaleEngine {
   private zoneNextX = 0;
   private zoneNextZ = 0;
   private zoneNextRadius = 420;
-  private zoneDmgAccum = 0;
   private zoneDmgTickTimer = 0;
   private zoneGasExposureSec = 0;
   private lootSyncAccum = 0;
@@ -797,7 +789,6 @@ export class BattleRoyaleEngine {
   private onlineTeamId = 1;
   private onlineSlotInTeam = 1;
   private onlineWaitingEndsAtMs = 0;
-  private onlinePlaneStartedAtMs = 0;
   private onlineAirplaneRoute: AirplaneRouteSync | null = null;
   private onlineHumanSlots: RoomHumanSlot[] = [];
   private onlineRemotePlayers = new Map<number, RemoteHumanEntity>();
@@ -1823,7 +1814,6 @@ export class BattleRoyaleEngine {
     this.onlineTeamId = joinInfo.yourTeamId;
     this.onlineSlotInTeam = joinInfo.yourSlotInTeam;
     this.onlineWaitingEndsAtMs = joinInfo.waitingEndsAtMs;
-    this.onlinePlaneStartedAtMs = joinInfo.planeStartedAtMs;
     this.onlineAirplaneRoute = joinInfo.airplane;
     this.onlineHumanSlots = joinInfo.humans;
 
@@ -1880,7 +1870,6 @@ export class BattleRoyaleEngine {
     this.onlineTeamId = 1;
     this.onlineSlotInTeam = 1;
     this.onlineWaitingEndsAtMs = 0;
-    this.onlinePlaneStartedAtMs = 0;
     this.onlineAirplaneRoute = null;
     this.onlineHumanSlots = [];
     this.onlineSyncAccum = 0;
@@ -2469,7 +2458,6 @@ export class BattleRoyaleEngine {
   private applyRoomSnapshot(snap: MatchRoomSnapshot): void {
     this.onlineHostAccountId = snap.hostAccountId;
     this.onlineWaitingEndsAtMs = snap.waitingEndsAtMs;
-    this.onlinePlaneStartedAtMs = snap.planeStartedAtMs;
     this.onlineAirplaneRoute = snap.airplane;
 
     // 1. Update Remote Human Entities (including late joiners during waiting countdown)
@@ -3483,7 +3471,6 @@ export class BattleRoyaleEngine {
       this.reviveTimer = 0;
       this.lockedTargetId = null;
       this.aimRelockBlockedUntilRelease = false;
-      this.lockedTargetWasStanding = false;
       this.sprayHoldDuration = 0;
       this.capaClimbEffort = 0;
       this.waitingForAimStick = false;
@@ -3673,7 +3660,6 @@ export class BattleRoyaleEngine {
     this.reloadTimer = 0;
     this.lockedTargetId = null;
     this.aimRelockBlockedUntilRelease = false;
-    this.lockedTargetWasStanding = false;
     this.aimBreakAccum = 0;
     this.bugDoCapaTimer = 0;
     this.wasLockedWhileCrouched = false;
@@ -4228,13 +4214,6 @@ export class BattleRoyaleEngine {
     };
   }
 
-  private isPointInActivePlayableArea(x: number, z: number): boolean {
-    const ab = this.getActiveBounds();
-    if (x < ab.minX || x > ab.maxX || z < ab.minZ || z > ab.maxZ) return false;
-    if (ab.useIslandRadial && x * x + z * z > 520 * 520) return false;
-    return true;
-  }
-
   private getSafeZoneTargetRadius(phaseIndex0: number): number {
     const base = SAFE_ZONE_PHASES[Math.min(SAFE_ZONE_PHASES.length - 1, phaseIndex0)].targetRadius;
     if (!this.isBermudaMapActive()) return base;
@@ -4383,14 +4362,12 @@ export class BattleRoyaleEngine {
     this.wasAiming = false;
     this.lockedTargetId = null;
     this.aimRelockBlockedUntilRelease = false;
-    this.lockedTargetWasStanding = false;
     this.aimBreakAccum = 0;
     this.pullingUpTimer = 0;
     this.bugDoCapaTimer = 0;
     this.wasLockedWhileCrouched = false;
     this.crouchLockedTargetId = null;
     this.aimLockedTarget = false;
-    this.aimEnemyLockedTarget = false;
     this.aimAssistActive = false;
     this.aimFocusZone = 'chest';
     this.recentUpDragSum = 0;
@@ -4815,7 +4792,6 @@ export class BattleRoyaleEngine {
     this.zoneStartX = 0;
     this.zoneStartZ = 0;
     this.zoneStartRadius = initR;
-    this.zoneDmgAccum = 0;
     this.zoneDmgTickTimer = 0;
     this.zoneGasExposureSec = 0;
     this.pickNextZoneCenter(0, 0, initR, this.getSafeZoneTargetRadius(0));
@@ -4898,14 +4874,12 @@ export class BattleRoyaleEngine {
     this.wasAiming = false;
     this.lockedTargetId = null;
     this.aimRelockBlockedUntilRelease = false;
-    this.lockedTargetWasStanding = false;
     this.aimBreakAccum = 0;
     this.pullingUpTimer = 0;
     this.bugDoCapaTimer = 0;
     this.wasLockedWhileCrouched = false;
     this.crouchLockedTargetId = null;
     this.aimLockedTarget = false;
-    this.aimEnemyLockedTarget = false;
     this.aimAssistActive = false;
     this.aimFocusZone = 'chest';
     this.recentUpDragSum = 0;
@@ -6142,7 +6116,6 @@ export class BattleRoyaleEngine {
           this.isAiming = spAiming;
           this.isSprinting = spSprinting;
           this.aimLockedTarget = false;
-          this.aimEnemyLockedTarget = false;
           this.aimAssistActive = false;
           this.aimFocusZone = 'chest';
           this.updateThirdPersonCamera(dt, camDist, camHeight, 'none', false, this.spectateSnapNext);
@@ -7924,7 +7897,6 @@ export class BattleRoyaleEngine {
     if (!firingOrTapSnap) {
       this.lockedTargetId = null;
       this.aimRelockBlockedUntilRelease = false;
-      this.lockedTargetWasStanding = false;
       this.aimBreakAccum = 0;
       this.aimFocusZone = 'chest';
       this.sprayHoldDuration = 0;
@@ -7968,7 +7940,6 @@ export class BattleRoyaleEngine {
         : null;
       if (snapCandidate) {
         this.lockedTargetId = snapCandidate.id;
-        this.lockedTargetWasStanding = !snapCandidate.isLowPose;
         this.aimBreakAccum = 0;
         this.aimFocusZone = 'chest';
         this.waitingForAimStick = true;
@@ -8082,7 +8053,6 @@ export class BattleRoyaleEngine {
         // Player deliberately yanked camera away — release lock until trigger release
         this.lockedTargetId = null;
         this.aimRelockBlockedUntilRelease = true;
-        this.lockedTargetWasStanding = false;
         this.aimBreakAccum = 0;
         this.wasLockedWhileCrouched = false;
         this.aimFocusZone = 'chest';
@@ -8156,7 +8126,6 @@ export class BattleRoyaleEngine {
             if (this.stance === 'crouch' && !scopeSnapTarget.isLowPose) {
               this.wasLockedWhileCrouched = true;
               this.crouchLockedTargetId = scopeSnapTarget.id;
-              this.crouchLockedDist = chestAim.horiz;
             }
             aimConvergedThisFrame = true;
             justAimSnapped = true;
@@ -8224,7 +8193,6 @@ export class BattleRoyaleEngine {
               target = existing;
             } else {
               this.lockedTargetId = null;
-              this.lockedTargetWasStanding = false;
               this.aimRelockBlockedUntilRelease = true;
               this.aimBreakAccum = 0;
               this.aimFocusZone = 'chest';
@@ -8232,7 +8200,6 @@ export class BattleRoyaleEngine {
             }
           } else {
             this.lockedTargetId = null;
-            this.lockedTargetWasStanding = false;
             this.aimRelockBlockedUntilRelease = true;
             this.aimBreakAccum = 0;
             this.aimFocusZone = 'chest';
@@ -8256,7 +8223,6 @@ export class BattleRoyaleEngine {
           target = this.findAimAssistTarget(coneRad, assistMaxRange);
           if (target) {
             this.lockedTargetId = target.id;
-            this.lockedTargetWasStanding = !target.isLowPose;
             this.aimBreakAccum = 0;
             this.aimFocusZone = 'chest';
           }
@@ -8326,7 +8292,6 @@ export class BattleRoyaleEngine {
             if (this.stance === 'crouch' && !target.isLowPose) {
               this.wasLockedWhileCrouched = true;
               this.crouchLockedTargetId = target.id;
-              this.crouchLockedDist = chestAim.horiz;
             }
 
             if (justStartedFiring || justStartedAiming || this.waitingForAimStick) {
@@ -8483,7 +8448,6 @@ export class BattleRoyaleEngine {
               if (absRawYawIn > 0.025 && Math.abs(deltaYawZone) > 0.68) {
                 this.lockedTargetId = null;
                 this.aimRelockBlockedUntilRelease = true;
-                this.lockedTargetWasStanding = false;
                 this.aimBreakAccum = 0;
                 this.wasLockedWhileCrouched = false;
                 this.aimAssistActive = false;
@@ -8545,7 +8509,6 @@ export class BattleRoyaleEngine {
                   // Pulled deliberately way past head — unstick until fire release
                   this.lockedTargetId = null;
                   this.aimRelockBlockedUntilRelease = true;
-                  this.lockedTargetWasStanding = false;
                   this.aimBreakAccum = 0;
                   this.wasLockedWhileCrouched = false;
                   this.aimAssistActive = false;
@@ -8565,7 +8528,6 @@ export class BattleRoyaleEngine {
                 this.pitch = THREE.MathUtils.clamp(this.pitch + rawPitchInput, -1.05, 1.18);
                 if (this.pitch < upperChestPitch - 0.18 || rawPitchInput < -0.095) {
                   this.lockedTargetId = null;
-                  this.lockedTargetWasStanding = false;
                   this.aimRelockBlockedUntilRelease = true;
                   this.aimBreakAccum = 0;
                   this.aimAssistActive = false;
@@ -9157,7 +9119,6 @@ export class BattleRoyaleEngine {
       this.crosshairCheckAccum = 0;
       const lockRes = this.checkCrosshairTargetLock(assistMaxRange);
       this.aimLockedTarget = lockRes.red;
-      this.aimEnemyLockedTarget = lockRes.enemy;
     }
   }
 
@@ -9972,8 +9933,6 @@ export class BattleRoyaleEngine {
     weaponLabel: string,
   ): void {
     soundEngine.playExplosion();
-    this.lastGunfightX = center.x;
-    this.lastGunfightZ = center.z;
     this.lastGunfightTimer = 14;
 
     let vfx = this.explosionVfx.find((e) => !e.active);
@@ -10154,8 +10113,6 @@ export class BattleRoyaleEngine {
     this.animator.triggerFire();
     const isSilenced = slotState.attachments.muzzle === 'silencer';
     soundEngine.playGunshot(def.id, isSilenced);
-    this.lastGunfightX = this.pos.x;
-    this.lastGunfightZ = this.pos.z;
     this.lastGunfightTimer = 14;
 
     const cam = this.world.camera;
@@ -10564,8 +10521,8 @@ export class BattleRoyaleEngine {
     attackerName: string,
     weaponShort: string,
     isHeadshot: boolean,
-    attackerX?: number,
-    attackerZ?: number,
+    _attackerX?: number,
+    _attackerZ?: number,
   ): void {
     if (bot.eliminated || (bot.downTimer > 0 && !bot.isDowned)) return;
     bot.hitFlash = 0;
@@ -11394,73 +11351,6 @@ export class BattleRoyaleEngine {
     }
   }
 
-  private findBestLootForBot(
-    bot: TargetDummy,
-    bx: number,
-    by: number,
-    bz: number,
-    curBotBldg: BuildingNavZone | null,
-    maxDist: number,
-  ): LootVisual | null {
-    let bestScore = -1;
-    let chosen: LootVisual | null = null;
-    for (let l = 0; l < this.world.loots.length; l++) {
-      const loot = this.world.loots[l];
-      const ld = loot.data;
-      if (ld.collected || ld.id === bot.badLootId) continue;
-
-      const ldx = ld.x - bx;
-      const ldz = ld.z - bz;
-      if (Math.abs(ldx) > maxDist || Math.abs(ldz) > maxDist) continue;
-
-      if (Math.abs(ld.y - by) > 2.2) {
-        const lootBldg = this.world.findBuildingNavZoneAt(ld.x, ld.z);
-        if (!curBotBldg || curBotBldg !== lootBldg) continue;
-      }
-
-      if (
-        Math.hypot(ld.x - this.zoneCurrentX, ld.z - this.zoneCurrentZ) >
-        this.zoneCurrentRadius * 0.96
-      ) {
-        continue;
-      }
-
-      const db = Math.hypot(ldx, ldz);
-      if (db >= maxDist) continue;
-
-      const dp = Math.hypot(ld.x - this.pos.x, ld.z - this.pos.z);
-      if (bot.isAlly && dp < 3.6) continue;
-      if (!bot.isAlly && !this.isDead && dp < 9.5 && isBotPistol(bot.weaponId)) continue;
-
-      let itemVal = 0;
-      if (ld.kind === 'deathbox') {
-        const entries = ld.deathEntries;
-        if (!entries || entries.length === 0) continue;
-        let maxEntryVal = 0;
-        let bonusSum = 0;
-        for (let e = 0; e < entries.length; e++) {
-          const val = this.evaluateBotEntryValue(bot, entries[e]);
-          if (val > 0) {
-            if (val > maxEntryVal) maxEntryVal = val;
-            bonusSum += val * 0.2;
-          }
-        }
-        if (maxEntryVal <= 0) continue;
-        itemVal = maxEntryVal + Math.min(35, bonusSum);
-      } else {
-        itemVal = this.evaluateBotEntryValue(bot, ld);
-        if (itemVal <= 0) continue;
-      }
-
-      const score = itemVal + (maxDist - db) * 0.95 - (!bot.isAlly && !this.isDead && dp < 14 ? 14 : 0);
-      if (score > bestScore) {
-        bestScore = score;
-        chosen = loot;
-      }
-    }
-    return chosen;
-  }
-
   private collectBotLootItem(bot: TargetDummy, loot: LootVisual): boolean {
     const ld = loot.data;
     if (ld.collected) return false;
@@ -11831,15 +11721,7 @@ export class BattleRoyaleEngine {
         : this.settings.quality === 'high'
           ? 18
           : 12;
-    const maxFullAnimBots = isWaiting
-      ? 18
-      : this.settings.quality === 'low'
-        ? 4
-        : this.settings.quality === 'high'
-          ? 12
-          : 7;
     let visibleBotCount = 0;
-    let animatedBotCount = 0;
     let aiBudget = 8;
 
     if (this.botDistSqScratch.length < bots.length) {
@@ -12237,8 +12119,6 @@ export class BattleRoyaleEngine {
             skyRenderRange,
             52,
           ) && visibleBotCount < maxVisibleBots + 8;
-        const skyDistSq =
-          (bot.group.position.x - this.pos.x) ** 2 + (bot.group.position.z - this.pos.z) ** 2;
         bot.group.visible = showSky;
         if (showSky) {
           visibleBotCount++;
@@ -12888,8 +12768,6 @@ export class BattleRoyaleEngine {
               0.11,
               (def.fireRateMs / 1000) * (def.automatic ? 1.18 : 1.12),
             );
-            this.lastGunfightX = bx;
-            this.lastGunfightZ = bz;
             this.lastGunfightTimer = 14;
 
             const camDistSq =

@@ -10,7 +10,6 @@ import {
 } from '../game/types';
 import {
   IconAmmoSvg,
-  IconBackpackSvg,
   IconDiscardDragSvg,
   IconFistSvg,
   IconGlooSvg,

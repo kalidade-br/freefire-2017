@@ -379,6 +379,14 @@ class SoundEngine {
       }
       return res.arrayBuffer();
     };
+    const REMOTE_ONLY_SFX_KEYS = new Set<SfxBufferKey>([
+      'scar',
+      'ak47',
+      'gloo',
+      'safeWeak',
+      'safeStrong1',
+      'safeStrong2',
+    ]);
     (Object.keys(SFX_URLS) as SfxBufferKey[]).forEach((key) => {
       const localUrl = SFX_URLS[key];
       const fileName = localUrl.split('/').pop() || '';
@@ -389,7 +397,9 @@ class SoundEngine {
       const primaryPromise =
         key === 'm1014'
           ? fetchAudioBuffer(ghPagesSomsUrl).catch(() => fetchAudioBuffer(localUrl))
-          : fetchAudioBuffer(localUrl);
+          : REMOTE_ONLY_SFX_KEYS.has(key)
+            ? fetchAudioBuffer(ghPagesSomsUrl)
+            : fetchAudioBuffer(localUrl);
       void primaryPromise
         .catch(() => (key === 'headshot' ? fetchAudioBuffer(headGithubUrl) : Promise.reject()))
         .catch(() => fetchAudioBuffer(ghPagesSomsUrl))

@@ -1642,24 +1642,24 @@ export function createIslandWorld(
   const bermudaRoads: MinimapRoad[] = [];
   const bermudaPois: PoiMarker[] = [
     { name: 'CLOCK TOWER', x: -256.5, z: -173.4, radius: 75 },
-    { name: 'POCHINOK', x: -125.0, z: -162.9, radius: 75 },
-    { name: 'PEAK', x: -77.0, z: -264.4, radius: 85 },
-    { name: 'MILL', x: 0.0, z: -407.9, radius: 70 },
+    { name: 'BIMASAKTI STRIP', x: -135.0, z: -165.0, radius: 75 },
+    { name: 'PEAK', x: -55.0, z: -122.0, radius: 85 },
+    { name: 'PLANTATION', x: -15.0, z: -245.0, radius: 75 },
+    { name: 'MILL', x: -5.0, z: -405.0, radius: 75 },
     { name: 'FACTORY', x: 105.5, z: -131.4, radius: 80 },
-    { name: 'BIMASAKTI STRIP', x: 53.5, z: -257.4, radius: 80 },
     { name: 'HANGAR', x: 259.0, z: -199.4, radius: 75 },
-    { name: 'AEROPORTO', x: 447.0, z: 23.1, radius: 90 },
-    { name: 'OBSERVATÓRIO', x: -345.5, z: -3.4, radius: 75 },
-    { name: 'RIM NAM VILLAGE', x: -372.0, z: -171.9, radius: 75 },
-    { name: 'KOTA TUA', x: 295.0, z: 165.0, radius: 75 },
-    { name: 'MARS ELECTRIC', x: -35.0, z: 185.0, radius: 80 },
-    { name: 'SENTOSA', x: 450.0, z: 620.0, radius: 90 },
-    { name: 'SHIPYARD', x: -575.0, z: -270.0, radius: 85 },
-    { name: 'CAPE TOWN', x: 540.0, z: -155.0, radius: 80 },
-    { name: 'BULLSEYE', x: -645.0, z: 120.0, radius: 75 },
-    { name: 'KERATON', x: 400.0, z: -240.0, radius: 75 },
-    { name: 'REPRESA SUL', x: -365.0, z: 550.0, radius: 80 },
-    { name: 'MARS SUL', x: 95.0, z: 495.0, radius: 75 },
+    { name: 'AEROPORTO', x: 435.0, z: 35.0, radius: 95 },
+    { name: 'GRAVEYARD', x: -342.0, z: -8.0, radius: 75 },
+    { name: 'POCHINOK', x: -155.0, z: 185.0, radius: 85 },
+    { name: 'KOTA TUA', x: 465.0, z: 155.0, radius: 85 },
+    { name: 'MARS ELECTRIC', x: 98.0, z: 495.0, radius: 85 },
+    { name: 'SENTOSA', x: 478.0, z: 620.0, radius: 95 },
+    { name: 'SHIPYARD', x: -585.0, z: -265.0, radius: 85 },
+    { name: 'CAPE TOWN', x: 585.0, z: 280.0, radius: 85 },
+    { name: 'BULLSEYE', x: -650.0, z: 135.0, radius: 80 },
+    { name: 'KERATON', x: 515.0, z: -150.0, radius: 80 },
+    { name: 'OBSERVATÓRIO', x: -361.0, z: 560.0, radius: 85 },
+    { name: 'RIM NAM VILLAGE', x: -155.0, z: 565.0, radius: 80 },
   ];
   const bermudaVendingMachines: VendingMachineProp[] = [];
   const bermudaExplosiveBarrels: ExplosiveBarrel[] = [];
@@ -2672,23 +2672,25 @@ export function createIslandWorld(
         });
       }
 
-      // 15 Vending Machines ("Lojinhas") across full merged Bermuda + Aeroporto/Hangar + Remaster
+      // 17 Vending Machines ("Lojinhas") across full merged Bermuda + Aeroporto/Hangar + Remaster
       const bermudaVendingSpecs = [
         { id: 'bvm_clock', x: -242, z: -162, rotY: 0.4, label: 'Lojinha Clock Tower' },
-        { id: 'bvm_pochinok', x: -115, z: -152, rotY: -0.6, label: 'Lojinha Pochinok' },
-        { id: 'bvm_peak', x: -64, z: -252, rotY: 0.2, label: 'Lojinha Peak' },
-        { id: 'bvm_bimasakti', x: 64, z: -246, rotY: -1.2, label: 'Lojinha Bimasakti' },
+        { id: 'bvm_bimasakti', x: -128, z: -155, rotY: -0.6, label: 'Lojinha Bimasakti' },
+        { id: 'bvm_peak', x: -52, z: -115, rotY: 0.2, label: 'Lojinha Peak' },
+        { id: 'bvm_plantation', x: -12, z: -238, rotY: -1.2, label: 'Lojinha Plantation' },
         { id: 'bvm_factory', x: 118, z: -120, rotY: 0.8, label: 'Lojinha Factory' },
         { id: 'bvm_hangar', x: 248, z: -186, rotY: -0.3, label: 'Lojinha Hangar' },
         { id: 'bvm_airport', x: 432, z: 42, rotY: -0.6, label: 'Lojinha Aeroporto' },
-        { id: 'bvm_observatorio', x: -334, z: 6, rotY: 1.1, label: 'Lojinha Observatório' },
-        { id: 'bvm_mars', x: -25, z: 175, rotY: 0.0, label: 'Lojinha Mars Electric' },
-        { id: 'bvm_sentosa', x: 446, z: 615, rotY: 0.7, label: 'Lojinha Sentosa' },
-        { id: 'bvm_shipyard', x: -566, z: -268, rotY: -0.4, label: 'Lojinha Shipyard' },
-        { id: 'bvm_capetown', x: 536, z: -152, rotY: 1.3, label: 'Lojinha Cape Town' },
-        { id: 'bvm_bullseye', x: -635, z: 122, rotY: -0.9, label: 'Lojinha Bullseye' },
-        { id: 'bvm_represa', x: -358, z: 545, rotY: 0.3, label: 'Lojinha Represa Sul' },
-        { id: 'bvm_marssul', x: 96, z: 492, rotY: -1.1, label: 'Lojinha Mars Sul' },
+        { id: 'bvm_graveyard', x: -334, z: -4, rotY: 1.1, label: 'Lojinha Graveyard' },
+        { id: 'bvm_pochinok', x: -148, z: 178, rotY: 0.0, label: 'Lojinha Pochinok' },
+        { id: 'bvm_kotatua', x: 460, z: 152, rotY: -0.5, label: 'Lojinha Kota Tua' },
+        { id: 'bvm_sentosa', x: 470, z: 615, rotY: 0.7, label: 'Lojinha Sentosa' },
+        { id: 'bvm_shipyard', x: -576, z: -260, rotY: -0.4, label: 'Lojinha Shipyard' },
+        { id: 'bvm_capetown', x: 575, z: 275, rotY: 1.3, label: 'Lojinha Cape Town' },
+        { id: 'bvm_keraton', x: 515, z: -148, rotY: 0.9, label: 'Lojinha Keraton' },
+        { id: 'bvm_bullseye', x: -642, z: 130, rotY: -0.9, label: 'Lojinha Bullseye' },
+        { id: 'bvm_observatorio', x: -358, z: 545, rotY: 0.3, label: 'Lojinha Observatório' },
+        { id: 'bvm_mars', x: 98, z: 492, rotY: -1.1, label: 'Lojinha Mars Electric' },
       ];
       bermudaVendingSpecs.forEach((vs) => {
         const dry = findNearestDrySpot(vs.x, vs.z);
@@ -2708,13 +2710,13 @@ export function createIslandWorld(
 
       // 25 Explosive Red Barrels across Bermuda POIs, Hangar/Aeroporto & Remastered Island
       const bermudaBarrelSpots = [
-        [-252, -165], [-268, -182], [-120, -158], [-72, -258],
-        [-84, -270], [4, -398], [100, -124], [114, -138],
-        [48, -248], [62, -264], [254, -192], [268, -206],
-        [436, 18], [460, 10], [340, 305], [-340, 4],
-        [-364, -166], [-30, 178],
-        [458, 625], [488, 645], [-582, -278], [546, -162],
-        [-640, 115], [-368, 558], [102, 502],
+        [-252, -165], [-268, -182], [-132, -160], [-52, -118],
+        [-62, -130], [0, -398], [100, -124], [114, -138],
+        [-12, -240], [458, 152], [254, -192], [268, -206],
+        [436, 18], [460, 10], [575, 275], [-340, -6],
+        [-152, 558], [-152, 180],
+        [470, 625], [492, 635], [-582, -268], [515, -148],
+        [-644, 130], [-364, 558], [102, 502],
       ];
       bermudaBarrelInst = new THREE.InstancedMesh(
         barrelGeo,
@@ -2765,19 +2767,19 @@ export function createIslandWorld(
         rotY: number;
       }> = [
         { id: 'bveh_0', kind: 'sport', x: -248, z: -156, rotY: 0.3 },
-        { id: 'bveh_1', kind: 'jeep', x: -118, z: -146, rotY: -1.1 },
-        { id: 'bveh_2', kind: 'sport', x: 58, z: -240, rotY: 1.4 },
+        { id: 'bveh_1', kind: 'jeep', x: -124, z: -152, rotY: -1.1 },
+        { id: 'bveh_2', kind: 'sport', x: -48, z: -112, rotY: 1.4 },
         { id: 'bveh_3', kind: 'jeep', x: 112, z: -116, rotY: -0.4 },
         { id: 'bveh_4', kind: 'sport', x: 252, z: -182, rotY: 0.8 },
         { id: 'bveh_5', kind: 'jeep', x: 432, z: 20, rotY: 1.57 },
         { id: 'bveh_6', kind: 'jeep', x: -330, z: -12, rotY: 0.2 },
-        { id: 'bveh_7', kind: 'sport', x: -42, z: 168, rotY: -0.5 },
-        { id: 'bveh_8', kind: 'sport', x: 405, z: 5, rotY: 0.0 },
-        { id: 'bveh_9', kind: 'jeep', x: 435, z: 605, rotY: 0.5 },
-        { id: 'bveh_10', kind: 'sport', x: -560, z: -255, rotY: -0.8 },
-        { id: 'bveh_11', kind: 'jeep', x: 528, z: -148, rotY: 1.2 },
-        { id: 'bveh_12', kind: 'sport', x: -352, z: 536, rotY: -0.2 },
-        { id: 'bveh_13', kind: 'jeep', x: 92, z: 482, rotY: 0.9 },
+        { id: 'bveh_7', kind: 'sport', x: -148, z: 175, rotY: -0.5 },
+        { id: 'bveh_8', kind: 'sport', x: 455, z: 145, rotY: 0.0 },
+        { id: 'bveh_9', kind: 'jeep', x: 465, z: 605, rotY: 0.5 },
+        { id: 'bveh_10', kind: 'sport', x: -572, z: -255, rotY: -0.8 },
+        { id: 'bveh_11', kind: 'jeep', x: 510, z: -144, rotY: 1.2 },
+        { id: 'bveh_12', kind: 'sport', x: -352, z: 545, rotY: -0.2 },
+        { id: 'bveh_13', kind: 'jeep', x: 96, z: 486, rotY: 0.9 },
       ];
       bermudaVehSpecs.forEach((vs) => {
         const dry = findNearestDrySpot(vs.x, vs.z);
@@ -2799,16 +2801,16 @@ export function createIslandWorld(
 
       // 10 Tactical Launch Pads across full Bermuda
       const bermudaPadSpecs: Array<[number, number, number, number, string]> = [
-        [-248, -182, -77, -264, 'LANÇADOR -> PEAK'],
-        [-68, -270, 53, -257, 'LANÇADOR -> BIMASAKTI'],
-        [62, -262, 105, -131, 'LANÇADOR -> FACTORY'],
+        [-248, -182, -55, -122, 'LANÇADOR -> PEAK'],
+        [-68, -135, -135, -165, 'LANÇADOR -> BIMASAKTI'],
+        [-10, -238, 105, -131, 'LANÇADOR -> FACTORY'],
         [114, -142, 259, -199, 'LANÇADOR -> HANGAR'],
-        [272, -188, 447, 23, 'LANÇADOR -> AEROPORTO'],
+        [272, -188, 435, 35, 'LANÇADOR -> AEROPORTO'],
         [-334, -18, -256, -173, 'LANÇADOR -> CLOCK TOWER'],
-        [298, 220, 450, 620, 'LANÇADOR -> SENTOSA'],
-        [430, 580, 95, 495, 'LANÇADOR -> MARS SUL'],
-        [-385, -185, -575, -270, 'LANÇADOR -> SHIPYARD'],
-        [420, -220, 540, -155, 'LANÇADOR -> CAPE TOWN'],
+        [555, 295, 478, 620, 'LANÇADOR -> SENTOSA'],
+        [430, 580, 98, 495, 'LANÇADOR -> MARS ELECTRIC'],
+        [-385, -185, -585, -265, 'LANÇADOR -> SHIPYARD'],
+        [465, 165, 585, 280, 'LANÇADOR -> CAPE TOWN'],
       ];
       bermudaPadSpecs.forEach(([lx, lz, tx, tz, label]) => {
         const dry = findNearestDrySpot(lx, lz);
@@ -2854,9 +2856,7 @@ export function createIslandWorld(
   let baseCamFar = 200;
   let adaptiveDrawScale = 1.0;
 
-  let cachedQuality: GraphicsQuality = 'medium';
   let cachedSoftwareGl = false;
-  let cachedTexLevel: TextureQuality = 'medium';
   let cachedShadowLevel: ShadowQuality = 'off';
   let cachedAniso = 1;
   let cachedRealisticWorld = false;
@@ -2946,9 +2946,7 @@ export function createIslandWorld(
             ? Math.min(8, resolvedMaxAniso)
             : Math.min(16, resolvedMaxAniso);
 
-    cachedQuality = quality;
     cachedSoftwareGl = isSoftwareGl;
-    cachedTexLevel = resolvedTex;
     cachedShadowLevel = resolvedShadow;
     cachedAniso = resolvedAniso;
     cachedRealisticWorld = Boolean(realism?.realisticWorld);

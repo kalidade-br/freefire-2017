@@ -281,6 +281,16 @@ function getSharedThumbnailRenderer(): THREE.WebGLRenderer {
   renderer.setClearColor(0x000000, 0);
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.NoToneMapping;
+  renderer.domElement.addEventListener(
+    'webglcontextlost',
+    (e) => {
+      e.preventDefault();
+      if (sharedThumbnailRenderer === renderer) {
+        sharedThumbnailRenderer = null;
+      }
+    },
+    false,
+  );
   sharedThumbnailRenderer = renderer;
   return renderer;
 }
