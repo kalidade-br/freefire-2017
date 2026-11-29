@@ -1653,6 +1653,13 @@ export function createIslandWorld(
     { name: 'RIM NAM VILLAGE', x: -372.0, z: -171.9, radius: 75 },
     { name: 'KOTA TUA', x: 295.0, z: 165.0, radius: 75 },
     { name: 'MARS ELECTRIC', x: -35.0, z: 185.0, radius: 80 },
+    { name: 'SENTOSA', x: 450.0, z: 620.0, radius: 90 },
+    { name: 'SHIPYARD', x: -575.0, z: -270.0, radius: 85 },
+    { name: 'CAPE TOWN', x: 540.0, z: -155.0, radius: 80 },
+    { name: 'BULLSEYE', x: -645.0, z: 120.0, radius: 75 },
+    { name: 'KERATON', x: 400.0, z: -240.0, radius: 75 },
+    { name: 'REPRESA SUL', x: -365.0, z: 550.0, radius: 80 },
+    { name: 'MARS SUL', x: 95.0, z: 495.0, radius: 75 },
   ];
   const bermudaVendingMachines: VendingMachineProp[] = [];
   const bermudaExplosiveBarrels: ExplosiveBarrel[] = [];
@@ -2368,16 +2375,19 @@ export function createIslandWorld(
       bermudaGroup.add(bermudaModel);
       bermudaGroup.updateMatrixWorld(true);
       bermudaCollisionGrid.buildFromObject(bermudaModel);
+
+      // Extract real houses, hangars & 2nd floors before instancing collapses repeated meshes
+      const spots = extractBermudaBuildingSpots(bermudaModel, bermudaCollisionGrid);
       batchRepeatedStaticMeshes(bermudaModel);
       bermudaModel.updateMatrixWorld(true);
 
-      // Collect discrete non-instanced structures/props in bermuda.glb for view-cone + distance culling
+      // Collect discrete non-instanced structures/props in Bermuda + Hangar for view-cone + distance culling
       bermudaCullables.length = 0;
       const cullBox = new THREE.Box3();
       const cullCenter = new THREE.Vector3();
       const cullSize = new THREE.Vector3();
       const NEVER_CULL_RE =
-        /terrain|ground|water|ocean|sea|sky|cloud|highway|airport_road|p_road|road|runway/i;
+        /terrain|ground|water|ocean|sea|sky|cloud|highway|airport_road|p_road|road|runway|l_floor|stone bridge|bridge|b2_neoparadise|rockwall/i;
       bermudaModel.traverse((node) => {
         if (!(node as THREE.Mesh).isMesh || (node as THREE.InstancedMesh).isInstancedMesh) return;
         const m = node as THREE.Mesh;
@@ -2401,20 +2411,20 @@ export function createIslandWorld(
         });
       });
 
-      // Extract real houses, hangars & 2nd floors from bermuda.glb (zero changes to map mesh!)
-      const spots = extractBermudaBuildingSpots(bermudaModel, bermudaCollisionGrid);
       const bermudaGroundAt = (x: number, z: number) =>
         bermudaCollisionGrid.sampleTerrainHeight(x, z, BERMUDA_GLB_WATER_Y);
+      const snapSurfaceY = (x: number, z: number, baseY: number) =>
+        bermudaCollisionGrid.sampleFloorHeight(x, z, baseY + 1.4, baseY);
       const findNearestDrySpot = (tx: number, tz: number): { x: number; z: number; y: number } => {
         const directY = bermudaGroundAt(tx, tz);
-        if (directY > -0.6) return { x: tx, z: tz, y: directY };
+        if (directY > -0.6) return { x: tx, z: tz, y: snapSurfaceY(tx, tz, directY) };
         for (let r = 8; r <= 72; r += 8) {
           for (let a = 0; a < 8; a++) {
             const ang = (a / 8) * Math.PI * 2;
             const cx = tx + Math.cos(ang) * r;
             const cz = tz + Math.sin(ang) * r;
             const cy = bermudaGroundAt(cx, cz);
-            if (cy > -0.6) return { x: cx, z: cz, y: cy };
+            if (cy > -0.6) return { x: cx, z: cz, y: snapSurfaceY(cx, cz, cy) };
           }
         }
         let bestSpot = spots[0];
@@ -2662,7 +2672,7 @@ export function createIslandWorld(
         });
       }
 
-      // 8 Vending Machines ("Lojinhas") across Bermuda
+      // 15 Vending Machines ("Lojinhas") across full merged Bermuda + Aeroporto/Hangar + Remaster
       const bermudaVendingSpecs = [
         { id: 'bvm_clock', x: -242, z: -162, rotY: 0.4, label: 'Lojinha Clock Tower' },
         { id: 'bvm_pochinok', x: -115, z: -152, rotY: -0.6, label: 'Lojinha Pochinok' },
@@ -2670,8 +2680,15 @@ export function createIslandWorld(
         { id: 'bvm_bimasakti', x: 64, z: -246, rotY: -1.2, label: 'Lojinha Bimasakti' },
         { id: 'bvm_factory', x: 118, z: -120, rotY: 0.8, label: 'Lojinha Factory' },
         { id: 'bvm_hangar', x: 248, z: -186, rotY: -0.3, label: 'Lojinha Hangar' },
+        { id: 'bvm_airport', x: 432, z: 42, rotY: -0.6, label: 'Lojinha Aeroporto' },
         { id: 'bvm_observatorio', x: -334, z: 6, rotY: 1.1, label: 'Lojinha Observatório' },
         { id: 'bvm_mars', x: -25, z: 175, rotY: 0.0, label: 'Lojinha Mars Electric' },
+        { id: 'bvm_sentosa', x: 446, z: 615, rotY: 0.7, label: 'Lojinha Sentosa' },
+        { id: 'bvm_shipyard', x: -566, z: -268, rotY: -0.4, label: 'Lojinha Shipyard' },
+        { id: 'bvm_capetown', x: 536, z: -152, rotY: 1.3, label: 'Lojinha Cape Town' },
+        { id: 'bvm_bullseye', x: -635, z: 122, rotY: -0.9, label: 'Lojinha Bullseye' },
+        { id: 'bvm_represa', x: -358, z: 545, rotY: 0.3, label: 'Lojinha Represa Sul' },
+        { id: 'bvm_marssul', x: 96, z: 492, rotY: -1.1, label: 'Lojinha Mars Sul' },
       ];
       bermudaVendingSpecs.forEach((vs) => {
         const dry = findNearestDrySpot(vs.x, vs.z);
@@ -2689,12 +2706,15 @@ export function createIslandWorld(
         bermudaVendingMachines.push(vm.data);
       });
 
-      // 16 Explosive Red Barrels across Bermuda POIs
+      // 25 Explosive Red Barrels across Bermuda POIs, Hangar/Aeroporto & Remastered Island
       const bermudaBarrelSpots = [
         [-252, -165], [-268, -182], [-120, -158], [-72, -258],
         [-84, -270], [4, -398], [100, -124], [114, -138],
         [48, -248], [62, -264], [254, -192], [268, -206],
-        [436, 18], [-340, 4], [-364, -166], [-30, 178],
+        [436, 18], [460, 10], [340, 305], [-340, 4],
+        [-364, -166], [-30, 178],
+        [458, 625], [488, 645], [-582, -278], [546, -162],
+        [-640, 115], [-368, 558], [102, 502],
       ];
       bermudaBarrelInst = new THREE.InstancedMesh(
         barrelGeo,
@@ -2736,7 +2756,7 @@ export function createIslandWorld(
       bermudaGroup.add(bermudaBarrelInst);
       bermudaObstacleMeshes.push(bermudaBarrelInst);
 
-      // 8 Drivable Vehicles across Bermuda Highways & Airport
+      // 14 Drivable Vehicles across full Bermuda Highways, Hangar, Airport & Remastered Regions
       const bermudaVehSpecs: Array<{
         id: string;
         kind: VehicleKind;
@@ -2752,6 +2772,12 @@ export function createIslandWorld(
         { id: 'bveh_5', kind: 'jeep', x: 432, z: 20, rotY: 1.57 },
         { id: 'bveh_6', kind: 'jeep', x: -330, z: -12, rotY: 0.2 },
         { id: 'bveh_7', kind: 'sport', x: -42, z: 168, rotY: -0.5 },
+        { id: 'bveh_8', kind: 'sport', x: 405, z: 5, rotY: 0.0 },
+        { id: 'bveh_9', kind: 'jeep', x: 435, z: 605, rotY: 0.5 },
+        { id: 'bveh_10', kind: 'sport', x: -560, z: -255, rotY: -0.8 },
+        { id: 'bveh_11', kind: 'jeep', x: 528, z: -148, rotY: 1.2 },
+        { id: 'bveh_12', kind: 'sport', x: -352, z: 536, rotY: -0.2 },
+        { id: 'bveh_13', kind: 'jeep', x: 92, z: 482, rotY: 0.9 },
       ];
       bermudaVehSpecs.forEach((vs) => {
         const dry = findNearestDrySpot(vs.x, vs.z);
@@ -2771,7 +2797,7 @@ export function createIslandWorld(
         bermudaVehicles.push(v);
       });
 
-      // 6 Tactical Launch Pads across Bermuda
+      // 10 Tactical Launch Pads across full Bermuda
       const bermudaPadSpecs: Array<[number, number, number, number, string]> = [
         [-248, -182, -77, -264, 'LANÇADOR -> PEAK'],
         [-68, -270, 53, -257, 'LANÇADOR -> BIMASAKTI'],
@@ -2779,6 +2805,10 @@ export function createIslandWorld(
         [114, -142, 259, -199, 'LANÇADOR -> HANGAR'],
         [272, -188, 447, 23, 'LANÇADOR -> AEROPORTO'],
         [-334, -18, -256, -173, 'LANÇADOR -> CLOCK TOWER'],
+        [298, 220, 450, 620, 'LANÇADOR -> SENTOSA'],
+        [430, 580, 95, 495, 'LANÇADOR -> MARS SUL'],
+        [-385, -185, -575, -270, 'LANÇADOR -> SHIPYARD'],
+        [420, -220, 540, -155, 'LANÇADOR -> CAPE TOWN'],
       ];
       bermudaPadSpecs.forEach(([lx, lz, tx, tz, label]) => {
         const dry = findNearestDrySpot(lx, lz);

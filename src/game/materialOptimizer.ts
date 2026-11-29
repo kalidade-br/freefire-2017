@@ -1,9 +1,9 @@
 import * as THREE from 'three';
 
 const FOLIAGE_NAME_RE =
-  /leaf|leaves|foliage|tree|bush|shrub|palm|grass|fern|hedge|vine|ivy|plant|canopy|crown|folha|arvore|arbusto|grama|copa/i;
+  /leaf|leaves|leave|foliage|tree|bush|shrub|palm|grass|fern|hedge|vine|ivy|plant|canopy|crown|folha|arvore|arbusto|grama|copa/i;
 const SOLID_OVERRIDE_RE =
-  /terrain|ground|road|highway|asphalt|wall|house|building|roof|floor|rock|cliff|mountain|crate|box|barrel|metal|concrete|brick|wood_plank|plank|trunk|bark/i;
+  /terrain|ground|road|highway|airport_road|p_road|runway|asphalt|wall|house|building|roof|floor|bridge|platform|hangar|rock|cliff|mountain|crate|box|barrel|metal|concrete|brick|wood_plank|plank|trunk|bark/i;
 
 const _invRootMat = new THREE.Matrix4();
 const _instLocalMat = new THREE.Matrix4();
@@ -13,6 +13,9 @@ export function isFoliageMaterialOrNode(
   matName: string,
   mat?: THREE.Material | null,
 ): boolean {
+  if (SOLID_OVERRIDE_RE.test(nodeName) && !/leave|leaf|leaves|foliage/i.test(nodeName)) {
+    return false;
+  }
   const combined = `${nodeName} ${matName}`;
   if (FOLIAGE_NAME_RE.test(combined) && !/trunk|bark/i.test(combined)) {
     return true;
@@ -53,15 +56,20 @@ export function toFF2017Material(
     cache?: Map<THREE.Material, THREE.Material>;
   },
 ): THREE.Material {
-  const cached = options?.cache?.get(srcMat);
-  if (cached) return cached;
-
   const nodeName = options?.nodeName ?? '';
   const matName = srcMat.name ?? '';
   const useBasic =
     Boolean(options?.forceBasic) ||
     (srcMat as THREE.MeshBasicMaterial).isMeshBasicMaterial ||
     isFoliageMaterialOrNode(nodeName, matName, srcMat);
+
+  const cached = options?.cache?.get(srcMat);
+  if (cached) {
+    const cachedIsBasic = (cached as THREE.MeshBasicMaterial).isMeshBasicMaterial;
+    if (cachedIsBasic === useBasic || (srcMat as THREE.MeshBasicMaterial).isMeshBasicMaterial) {
+      return cached;
+    }
+  }
 
   if ((srcMat as THREE.MeshBasicMaterial).isMeshBasicMaterial) {
     const bm = srcMat as THREE.MeshBasicMaterial;
@@ -132,7 +140,9 @@ export function toFF2017Material(
     out = lambertMat;
   }
 
-  options?.cache?.set(srcMat, out);
+  if (!useBasic || isFoliageMaterialOrNode('', matName, srcMat)) {
+    options?.cache?.set(srcMat, out);
+  }
   return out;
 }
 

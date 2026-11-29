@@ -4215,7 +4215,7 @@ export class BattleRoyaleEngine {
         minX: -880,
         maxX: 880,
         minZ: -780,
-        maxZ: 780,
+        maxZ: 890,
         useIslandRadial: false,
       };
     }
@@ -14647,21 +14647,39 @@ export class BattleRoyaleEngine {
     return { endX: tx, endY: ty, endZ: tz, blocked: false };
   }
 
+  private hasOtherVehicleDriver(v: VehicleEntity): boolean {
+    if (this.onlineRoomId) {
+      if (
+        v.netDriverAccountId !== null &&
+        v.netDriverAccountId !== undefined &&
+        v.netDriverAccountId !== this.onlineAccountId
+      ) {
+        return true;
+      }
+      for (const ent of this.onlineRemotePlayers.values()) {
+        if (
+          !ent.disconnected &&
+          ent.lastState &&
+          !ent.lastState.eliminated &&
+          ent.lastState.activeVehicleId === v.id &&
+          ent.lastState.vehicleSeat !== 'passenger'
+        ) {
+          return true;
+        }
+      }
+    }
+    if (
+      v.driverIsPlayer &&
+      (this.activeVehicleId !== v.id || this.localVehicleSeat === 'passenger')
+    ) {
+      return true;
+    }
+    return false;
+  }
+
   private enterVehicle(v: VehicleEntity): void {
     if (v.destroyed || this.isDead || this.isPlayerDowned) return;
-    const hasRemoteDriver = Boolean(
-      this.onlineRoomId &&
-        ((v.netDriverAccountId !== null &&
-          v.netDriverAccountId !== undefined &&
-          v.netDriverAccountId !== this.onlineAccountId) ||
-          Array.from(this.onlineRemotePlayers.values()).some(
-            (ent) =>
-              ent.lastState &&
-              !ent.lastState.eliminated &&
-              ent.lastState.activeVehicleId === v.id &&
-              ent.lastState.vehicleSeat !== 'passenger',
-          )),
-    );
+    const hasRemoteDriver = this.hasOtherVehicleDriver(v);
     this.activeVehicleId = v.id;
     this.lastExitedVehicleState = null;
     if (hasRemoteDriver) {
@@ -15579,6 +15597,7 @@ export class BattleRoyaleEngine {
             name: nearbyVeh.name,
             hp: Math.round(nearbyVeh.hp),
             maxHp: nearbyVeh.maxHp,
+            hasDriver: this.hasOtherVehicleDriver(nearbyVeh),
           }
         : null,
       inVehicle,

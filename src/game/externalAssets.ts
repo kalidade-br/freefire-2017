@@ -4,10 +4,17 @@ import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
 import { MinimapBuilding } from './types';
 
 export const BERMUDA_GLB_SCALE = 5.0;
+export const BERMUDA_HANGAR_REL_SCALE = 0.748236;
 export const BERMUDA_GLB_OFFSET_X = 500.0;
 export const BERMUDA_GLB_OFFSET_Z = 97.1;
+export const BERMUDA_2_SCALE = 13.35;
+export const BERMUDA_2_OFFSET_X = 29.53;
+export const BERMUDA_2_OFFSET_Y = -11.47;
+export const BERMUDA_2_OFFSET_Z = 155.25;
 export const BERMUDA_GLB_WATER_Y = -2.2;
-export const BERMUDA_GLB_MAP_RANGE = 960;
+export const BERMUDA_GLB_MAP_RANGE = 980;
+const HANGAR_REMOTE_URL = 'https://kalidade-br.github.io/freefire-2017/bermuda/hangar.glb';
+const BERMUDA_2_REMOTE_URL = 'https://kalidade-br.github.io/freefire-2017/bermuda/bermuda_2.glb';
 
 export interface ExternalWorldAssets {
   airplaneTemplate: THREE.Group | null;
@@ -94,14 +101,24 @@ function loadGlbScene(loader: GLTFLoader, url: string): Promise<THREE.Group | nu
   });
 }
 
-const FOLIAGE_MAT_RE = /grass|foliage|leaf|leaves|bush|tree|palm|shrub|vine|fern/i;
+const FOLIAGE_MAT_RE =
+  /grass|foliage|leave|leaf|leaves|plant_01|bush|tree|palm|shrub|vine|fern/i;
+const SOLID_MESH_RE =
+  /terrain|ground|highway|airport_road|p_road|road|runway|trunk|bark|building|house|wall|floor|bridge|platform|hangar|rockwall|neoparadise/i;
 
 function prepareGlbMaterial(
   mat: THREE.Material,
   meshName: string,
-  cache: Map<THREE.Material, THREE.Material>,
+  solidCache: Map<THREE.Material, THREE.Material>,
+  foliageCache: Map<THREE.Material, THREE.Material>,
 ): THREE.Material {
-  const cached = cache.get(mat);
+  const isFoliage =
+    !SOLID_MESH_RE.test(meshName) &&
+    (FOLIAGE_MAT_RE.test(meshName) ||
+      (!/^others_props_/i.test(mat.name) && FOLIAGE_MAT_RE.test(mat.name)));
+
+  const targetCache = isFoliage ? foliageCache : solidCache;
+  const cached = targetCache.get(mat);
   if (cached) return cached;
 
   const pbr = mat as THREE.MeshStandardMaterial;
@@ -117,7 +134,16 @@ function prepareGlbMaterial(
     pbr.emissiveMap.needsUpdate = true;
   }
 
-  const isFoliage = FOLIAGE_MAT_RE.test(mat.name) || FOLIAGE_MAT_RE.test(meshName);
+  if (
+    !map &&
+    !mat.vertexColors &&
+    /trunk|bark/i.test(`${mat.name} ${meshName}`) &&
+    pbr.color &&
+    pbr.color.getHex() === 0xffffff
+  ) {
+    pbr.color.setHex(0x634832);
+  }
+
   if (isFoliage) {
     const basicMat = new THREE.MeshBasicMaterial({
       name: mat.name,
@@ -129,12 +155,11 @@ function prepareGlbMaterial(
       side: mat.side,
       vertexColors: mat.vertexColors,
     });
-    cache.set(mat, basicMat);
-    mat.dispose();
+    foliageCache.set(mat, basicMat);
     return basicMat;
   }
 
-  cache.set(mat, mat);
+  solidCache.set(mat, mat);
   return mat;
 }
 
@@ -144,7 +169,8 @@ function prepareModelMaterials(
   _receiveShadow: boolean,
   options?: { hideWatermark?: boolean },
 ): void {
-  const matCache = new Map<THREE.Material, THREE.Material>();
+  const solidCache = new Map<THREE.Material, THREE.Material>();
+  const foliageCache = new Map<THREE.Material, THREE.Material>();
   root.traverse((node) => {
     if (options?.hideWatermark && /^Text_Material/i.test(node.name)) {
       node.visible = false;
@@ -166,16 +192,1195 @@ function prepareModelMaterials(
           if (options?.hideWatermark && /^Text_Material/i.test(mat.name)) {
             mesh.visible = false;
           }
-          mesh.material[i] = prepareGlbMaterial(mat, mesh.name, matCache);
+          mesh.material[i] = prepareGlbMaterial(mat, mesh.name, solidCache, foliageCache);
         }
       } else if (mesh.material) {
         if (options?.hideWatermark && /^Text_Material/i.test(mesh.material.name)) {
           mesh.visible = false;
         }
-        mesh.material = prepareGlbMaterial(mesh.material, mesh.name, matCache);
+        mesh.material = prepareGlbMaterial(mesh.material, mesh.name, solidCache, foliageCache);
       }
     }
   });
+}
+
+interface MeshWorldBounds {
+  mesh: THREE.Mesh;
+  cx: number;
+  cy: number;
+  cz: number;
+  sx: number;
+  sy: number;
+  sz: number;
+  minY: number;
+  maxY: number;
+  isLod1: boolean;
+}
+
+function collectMeshWorldBounds(root: THREE.Object3D): MeshWorldBounds[] {
+  root.updateMatrixWorld(true);
+  const out: MeshWorldBounds[] = [];
+  const box = new THREE.Box3();
+  const center = new THREE.Vector3();
+  const size = new THREE.Vector3();
+
+  root.traverse((node) => {
+    if (!(node as THREE.Mesh).isMesh) return;
+    const mesh = node as THREE.Mesh;
+    if (!mesh.visible) return;
+    const geo = mesh.geometry as THREE.BufferGeometry | undefined;
+    if (!geo) return;
+    if (!geo.boundingBox) geo.computeBoundingBox();
+    if (!geo.boundingBox) return;
+
+    box.copy(geo.boundingBox).applyMatrix4(mesh.matrixWorld);
+    box.getCenter(center);
+    box.getSize(size);
+    out.push({
+      mesh,
+      cx: center.x,
+      cy: center.y,
+      cz: center.z,
+      sx: size.x,
+      sy: size.y,
+      sz: size.z,
+      minY: box.min.y,
+      maxY: box.max.y,
+      isLod1: /_LOD1\b|\bLOD1\b/i.test(mesh.name),
+    });
+  });
+
+  return out;
+}
+
+function cleanupAndAlignHangarModel(
+  rawBermuda: THREE.Group | null,
+  rawHangar: THREE.Group,
+): void {
+  rawHangar.scale.setScalar(BERMUDA_GLB_SCALE * BERMUDA_HANGAR_REL_SCALE);
+  rawHangar.position.set(BERMUDA_GLB_OFFSET_X, 0, BERMUDA_GLB_OFFSET_Z);
+  rawHangar.updateMatrixWorld(true);
+
+  const bermudaBounds = rawBermuda ? collectMeshWorldBounds(rawBermuda) : [];
+  const hangarBounds = collectMeshWorldBounds(rawHangar);
+
+  // Spatial bucket by 10m XZ cell to deduplicate 182 overlapping meshes in O(N)
+  const bGrid = new Map<string, MeshWorldBounds[]>();
+  const cellKey = (x: number, z: number) => `${Math.floor(x / 10)},${Math.floor(z / 10)}`;
+  for (let i = 0; i < bermudaBounds.length; i++) {
+    const b = bermudaBounds[i];
+    const k = cellKey(b.cx, b.cz);
+    let list = bGrid.get(k);
+    if (!list) {
+      list = [];
+      bGrid.set(k, list);
+    }
+    list.push(b);
+  }
+
+  const removed = new Set<THREE.Mesh>();
+
+  // 1. Remove meshes in hangar.glb that already exist at exact world position/size in bermuda.glb
+  for (let i = 0; i < hangarBounds.length; i++) {
+    const h = hangarBounds[i];
+    const ix = Math.floor(h.cx / 10);
+    const iz = Math.floor(h.cz / 10);
+    let matched = false;
+    for (let ox = -1; ox <= 1 && !matched; ox++) {
+      for (let oz = -1; oz <= 1 && !matched; oz++) {
+        const list = bGrid.get(`${ix + ox},${iz + oz}`);
+        if (!list) continue;
+        for (let j = 0; j < list.length; j++) {
+          const b = list[j];
+          if (
+            Math.hypot(h.cx - b.cx, h.cz - b.cz) < 2.2 &&
+            Math.abs(h.cy - b.cy) < 1.4 &&
+            Math.max(Math.abs(h.sx - b.sx), Math.abs(h.sy - b.sy), Math.abs(h.sz - b.sz)) < 2.4
+          ) {
+            matched = true;
+            break;
+          }
+        }
+      }
+    }
+    if (matched) {
+      removed.add(h.mesh);
+    }
+  }
+
+  // 2. Remove redundant _LOD1 meshes in hangar.glb when a surviving non-LOD1 sibling sits on the same spot
+  const hSolidGrid = new Map<string, MeshWorldBounds[]>();
+  for (let i = 0; i < hangarBounds.length; i++) {
+    const h = hangarBounds[i];
+    if (removed.has(h.mesh) || h.isLod1) continue;
+    const k = cellKey(h.cx, h.cz);
+    let list = hSolidGrid.get(k);
+    if (!list) {
+      list = [];
+      hSolidGrid.set(k, list);
+    }
+    list.push(h);
+  }
+
+  for (let i = 0; i < hangarBounds.length; i++) {
+    const h = hangarBounds[i];
+    if (removed.has(h.mesh) || !h.isLod1) continue;
+    const ix = Math.floor(h.cx / 10);
+    const iz = Math.floor(h.cz / 10);
+    let hasSibling = false;
+    for (let ox = -1; ox <= 1 && !hasSibling; ox++) {
+      for (let oz = -1; oz <= 1 && !hasSibling; oz++) {
+        const list = hSolidGrid.get(`${ix + ox},${iz + oz}`);
+        if (!list) continue;
+        for (let j = 0; j < list.length; j++) {
+          const s = list[j];
+          if (
+            Math.hypot(h.cx - s.cx, h.cz - s.cz) < 1.2 &&
+            Math.abs(h.cy - s.cy) < 0.8 &&
+            Math.max(Math.abs(h.sx - s.sx), Math.abs(h.sy - s.sy), Math.abs(h.sz - s.sz)) < 1.5
+          ) {
+            hasSibling = true;
+            break;
+          }
+        }
+      }
+    }
+    if (hasSibling) {
+      removed.add(h.mesh);
+    }
+  }
+
+  // 3. Apply removals & eliminate coplanar tarmac/floor Z-fighting against airport_road01
+  const worldScale = new THREE.Vector3();
+  const FLAT_TARMAC_RE = /^(L_Floor2|Floor\.|ground\.)/i;
+  for (let i = 0; i < hangarBounds.length; i++) {
+    const h = hangarBounds[i];
+    if (removed.has(h.mesh)) {
+      h.mesh.visible = false;
+      h.mesh.parent?.remove(h.mesh);
+      continue;
+    }
+    if (
+      FLAT_TARMAC_RE.test(h.mesh.name) &&
+      h.sy < 1.2 &&
+      h.maxY >= -0.06 &&
+      h.maxY <= 0.12
+    ) {
+      h.mesh.getWorldScale(worldScale);
+      const liftLocal = 0.03 / Math.max(0.0001, worldScale.y);
+      h.mesh.position.y += liftLocal;
+    }
+  }
+
+  rawHangar.updateMatrixWorld(true);
+}
+
+interface BuildingPrototypeSpec {
+  id: string;
+  anchorRe: RegExp;
+  shortW: number;
+  longD: number;
+  h: number;
+}
+
+interface BuildingPrototype {
+  id: string;
+  shortW: number;
+  longD: number;
+  h: number;
+  group: THREE.Group;
+}
+
+const BUILDING_PROTOTYPE_SPECS: BuildingPrototypeSpec[] = [
+  { id: 'casagod_peak', anchorRe: /^wall\.042_wood_house_01_D\.068/i, shortW: 16.9, longD: 26.6, h: 10.6 },
+  { id: 'galpao_mill', anchorRe: /^building_LOD0\.000_metal_01_D\.013/i, shortW: 33.3, longD: 36.3, h: 14.5 },
+  { id: 'galpao_metal', anchorRe: /^building_LOD0\.001_metal_01_D\.018/i, shortW: 33.3, longD: 36.3, h: 14.5 },
+  { id: 'small_hangar', anchorRe: /^small_hangar_L_small hangar/i, shortW: 27.2, longD: 38.1, h: 11.8 },
+  { id: 'casa_l', anchorRe: /^CommonBuilding_House_D_LOD0\.001/i, shortW: 14.8, longD: 22.7, h: 5.9 },
+  { id: 'sobrado_f', anchorRe: /^CommonBuilding_House_F_B\.005/i, shortW: 15.4, longD: 15.5, h: 8.3 },
+  { id: 'house_c', anchorRe: /^Common_HouseC_LOD0_concrete/i, shortW: 13.7, longD: 13.7, h: 6.2 },
+  { id: 'house_b', anchorRe: /^Common_HouseB_LOD0\.005/i, shortW: 13.7, longD: 14.0, h: 5.2 },
+  { id: 'house_single', anchorRe: /^house\.005/i, shortW: 6.9, longD: 12.8, h: 4.8 },
+  { id: 'house_rimnam', anchorRe: /^House\.002_wood/i, shortW: 6.5, longD: 7.0, h: 5.8 },
+  { id: 'warehouse', anchorRe: /^Warehouse_LOD0_M/i, shortW: 14.5, longD: 17.0, h: 5.2 },
+  { id: 'garage', anchorRe: /^Garage\.024/i, shortW: 10.2, longD: 15.9, h: 3.8 },
+  { id: 'petrol', anchorRe: /^Petrol_Station_LOD0\.000/i, shortW: 7.3, longD: 8.2, h: 3.7 },
+  { id: 'logcabin', anchorRe: /^Logcabin_LOD0\.002_wood/i, shortW: 3.1, longD: 5.8, h: 3.3 },
+  { id: 'outpost', anchorRe: /^Military outpost_LOD0\.001/i, shortW: 5.0, longD: 5.3, h: 6.4 },
+  { id: 'enterance', anchorRe: /^enterance_house_metal/i, shortW: 3.4, longD: 5.3, h: 2.8 },
+  { id: 'ind3', anchorRe: /^ind3_building4_concrete_wall_04/i, shortW: 9.4, longD: 23.8, h: 6.6 },
+  { id: 'building_ind28', anchorRe: /^building\.005_concrete/i, shortW: 18.4, longD: 24.2, h: 5.8 },
+  { id: 'building_tower', anchorRe: /^Building_LOD0\.003_metal/i, shortW: 9.0, longD: 10.5, h: 10.4 },
+  { id: 'hangar01', anchorRe: /^Hangar01\.004/i, shortW: 15.9, longD: 25.5, h: 7.9 },
+];
+
+const PROTO_EXCLUDE_RE =
+  /terrain|highway|airport_road|p_road|road|runway|unsurfacedroad|tree|palm|pine|leaf|leave|trunk|grass|bush|shrub|vine|fern|fence|sandbag|lamp|vehicle|stone bridge|bridge|water|sea|ocean|Text_Material|L_DTS_CementFactory_ground|L_Mast1|S_Locker|S_Wooden_box|S_PF_Cargo|WeaponBox|Palette|Box001|Cargo_container|Oil_tank|PvP_Bio|L_ind3_electricbox|TrashBin/i;
+
+function computeMeshObbXZ(
+  meshes: THREE.Mesh[],
+): { cx: number; cz: number; shortW: number; longD: number; longYaw: number; minY: number; maxY: number } {
+  const pts: number[] = [];
+  let minY = Infinity;
+  let maxY = -Infinity;
+  const v = new THREE.Vector3();
+
+  for (let i = 0; i < meshes.length; i++) {
+    const m = meshes[i];
+    const geo = m.geometry as THREE.BufferGeometry | undefined;
+    const pos = geo?.attributes?.position;
+    if (!pos) continue;
+    const step = pos.count > 1800 ? Math.ceil(pos.count / 900) : 1;
+    for (let k = 0; k < pos.count; k += step) {
+      v.fromBufferAttribute(pos, k).applyMatrix4(m.matrixWorld);
+      pts.push(v.x, v.z);
+      if (v.y < minY) minY = v.y;
+      if (v.y > maxY) maxY = v.y;
+    }
+  }
+
+  return computePointsObbXZ(pts, minY, maxY);
+}
+
+function computePointsObbXZ(
+  ptsXZ: number[],
+  minY: number,
+  maxY: number,
+): { cx: number; cz: number; shortW: number; longD: number; longYaw: number; minY: number; maxY: number } {
+  let bestArea = Infinity;
+  let bestW = 1;
+  let bestD = 1;
+  let bestAng = 0;
+  let bestCx = 0;
+  let bestCz = 0;
+
+  for (let deg = 0; deg < 90; deg += 2) {
+    const a = (deg * Math.PI) / 180;
+    const ca = Math.cos(a);
+    const sa = Math.sin(a);
+    let minU = Infinity;
+    let maxU = -Infinity;
+    let minV = Infinity;
+    let maxV = -Infinity;
+    for (let i = 0; i < ptsXZ.length; i += 2) {
+      const px = ptsXZ[i];
+      const pz = ptsXZ[i + 1];
+      const u = px * ca + pz * sa;
+      const v = -px * sa + pz * ca;
+      if (u < minU) minU = u;
+      if (u > maxU) maxU = u;
+      if (v < minV) minV = v;
+      if (v > maxV) maxV = v;
+    }
+    const uSpan = maxU - minU;
+    const vSpan = maxV - minV;
+    const area = uSpan * vSpan;
+    if (area < bestArea) {
+      bestArea = area;
+      bestW = uSpan;
+      bestD = vSpan;
+      bestAng = a;
+      const cu = (minU + maxU) * 0.5;
+      const cv = (minV + maxV) * 0.5;
+      bestCx = cu * ca - cv * sa;
+      bestCz = cu * sa + cv * ca;
+    }
+  }
+
+  // Canonicalize so local +Z aligns with the longer horizontal axis (longD >= shortW).
+  // Under Three.js rotation.y = theta, local (x, z) maps to:
+  //   X = x*cos(theta) + z*sin(theta), Z = -x*sin(theta) + z*cos(theta)
+  // Notice our U axis above is (cos(a), -sin(a))? Let's match exact Three.js rotation.y:
+  // u = x*cos(a) + z*sin(a) corresponds to local X if rotation.y = -a!
+  // Let's make longYaw exact for THREE.Object3D.rotation.y so local Z axis points along the long edge.
+  let longYaw = -bestAng;
+  let shortW = bestW;
+  let longD = bestD;
+  if (bestW > bestD) {
+    shortW = bestD;
+    longD = bestW;
+    longYaw = -bestAng + Math.PI * 0.5;
+  }
+
+  return { cx: bestCx, cz: bestCz, shortW, longD, longYaw, minY, maxY };
+}
+
+function extractInteriorBuildingPrototypes(
+  sources: Array<THREE.Group | null>,
+): Map<string, BuildingPrototype> {
+  const protos = new Map<string, BuildingPrototype>();
+  const allBounds: Array<{ source: THREE.Group; info: MeshWorldBounds }> = [];
+
+  for (let s = 0; s < sources.length; s++) {
+    const src = sources[s];
+    if (!src) continue;
+    const list = collectMeshWorldBounds(src);
+    for (let i = 0; i < list.length; i++) {
+      allBounds.push({ source: src, info: list[i] });
+    }
+  }
+
+  const invMat = new THREE.Matrix4();
+  const rotMat = new THREE.Matrix4();
+  const transMat = new THREE.Matrix4();
+
+  for (let s = 0; s < BUILDING_PROTOTYPE_SPECS.length; s++) {
+    const spec = BUILDING_PROTOTYPE_SPECS[s];
+    const anchorEntry = allBounds.find((b) => spec.anchorRe.test(b.info.mesh.name));
+    if (!anchorEntry) continue;
+
+    const anchor = anchorEntry.info;
+    const obb = computeMeshObbXZ([anchor.mesh]);
+    const cosL = Math.cos(obb.longYaw);
+    const sinL = Math.sin(obb.longYaw);
+    const halfShort = obb.shortW * 0.5 + 2.0;
+    const halfLong = obb.longD * 0.5 + 2.0;
+    const maxDiag = Math.hypot(obb.shortW, obb.longD) + 6.5;
+    const baseY = obb.minY;
+
+    const clusterMeshes: THREE.Mesh[] = [];
+    const seenPositions: Array<{ cx: number; cy: number; cz: number; sx: number; sy: number; sz: number; isLod1: boolean }> = [];
+
+    for (let i = 0; i < allBounds.length; i++) {
+      const item = allBounds[i];
+      if (item.source !== anchorEntry.source) continue;
+      const b = item.info;
+      if (b.mesh !== anchor.mesh && PROTO_EXCLUDE_RE.test(b.mesh.name)) continue;
+      if (b.minY < baseY - 1.35 || b.maxY > obb.maxY + 4.5) continue;
+      if (b.mesh !== anchor.mesh && Math.max(b.sx, b.sz) > maxDiag) continue;
+
+      const dx = b.cx - obb.cx;
+      const dz = b.cz - obb.cz;
+      // Project into prototype canonical OBB frame (rotation.y = longYaw)
+      const lx = dx * cosL - dz * sinL;
+      const lz = dx * sinL + dz * cosL;
+      if (Math.abs(lx) > halfShort || Math.abs(lz) > halfLong) continue;
+
+      // Skip _LOD1 duplicates if a sibling is at the same spot
+      if (b.isLod1) {
+        const dup = seenPositions.some(
+          (p) =>
+            !p.isLod1 &&
+            Math.hypot(p.cx - b.cx, p.cz - b.cz) < 0.8 &&
+            Math.abs(p.cy - b.cy) < 0.6,
+        );
+        if (dup) continue;
+      }
+      seenPositions.push({ cx: b.cx, cy: b.cy, cz: b.cz, sx: b.sx, sy: b.sy, sz: b.sz, isLod1: b.isLod1 });
+      clusterMeshes.push(b.mesh);
+    }
+
+    if (clusterMeshes.length === 0) continue;
+
+    // Build normalized group centered at (0, 0, 0), floor base at y=0, rotated by -longYaw so long edge aligns with +Z
+    const protoGroup = new THREE.Group();
+    protoGroup.name = `Proto_${spec.id}`;
+    transMat.makeTranslation(-obb.cx, -baseY, -obb.cz);
+    rotMat.makeRotationY(-obb.longYaw);
+    invMat.multiplyMatrices(rotMat, transMat);
+
+    for (let i = 0; i < clusterMeshes.length; i++) {
+      const srcMesh = clusterMeshes[i];
+      const cloneMesh = new THREE.Mesh(srcMesh.geometry, srcMesh.material);
+      cloneMesh.name = srcMesh.name;
+      cloneMesh.castShadow = false;
+      cloneMesh.receiveShadow = false;
+      cloneMesh.frustumCulled = true;
+      cloneMesh.matrixAutoUpdate = false;
+      cloneMesh.matrix.multiplyMatrices(invMat, srcMesh.matrixWorld);
+      cloneMesh.matrix.decompose(cloneMesh.position, cloneMesh.quaternion, cloneMesh.scale);
+      cloneMesh.matrixAutoUpdate = true;
+      protoGroup.add(cloneMesh);
+    }
+
+    protoGroup.updateMatrixWorld(true);
+    protos.set(spec.id, {
+      id: spec.id,
+      shortW: obb.shortW,
+      longD: obb.longD,
+      h: Math.max(spec.h, obb.maxY - baseY),
+      group: protoGroup,
+    });
+  }
+
+  return protos;
+}
+
+function matchBuildingPrototype(
+  shortW: number,
+  longD: number,
+  h: number,
+  cx: number,
+  cz: number,
+  compIdx: number,
+  protos: Map<string, BuildingPrototype>,
+): BuildingPrototype | null {
+  const aspect = longD / Math.max(0.5, shortW);
+  const isIndustrialZone =
+    (cx < -440 && cz < -100) ||
+    (cx > -240 && cx < 180 && cz > 160 && cz < 540) ||
+    (cx > 340 && cz > -60 && cz < 180) ||
+    (Math.abs(cx) < 160 && cz < -320);
+  const isTownCoastal = cx > 120 && cz > 420; // Sentosa & South coast
+  const isWoodVillage =
+    (cx < -310 && cz > -240 && cz < 400) || // Rim Nam / Graveyard / West coast
+    (cx > 350 && cz < -40) || // Cape Town / Keraton
+    isTownCoastal;
+
+  // Towering unique landmarks (>24m: Bimasakti/Radio towers, Power Plant, Dam, Observatorio Dome) stay as landmarks
+  if (h >= 24.0) return null;
+  // Mega compounds (>42 x 48m: Radar Dome, Dam walls, Shipyard main dock) cannot be replaced by single houses
+  if (longD > 48.0 || shortW > 42.0) return null;
+
+  // 1. Giant Galpões & Hangars (25-42 x 31-48)
+  if (longD >= 30.5 && shortW >= 19.5) {
+    if (h >= 16.5 && shortW >= 26.0 && !isIndustrialZone && protos.has('casagod_peak')) {
+      return protos.get('casagod_peak')!;
+    }
+    if (isIndustrialZone) {
+      if (protos.has('small_hangar') && compIdx % 3 === 0) return protos.get('small_hangar')!;
+      if (protos.has('galpao_mill') && compIdx % 2 === 0) return protos.get('galpao_mill')!;
+      if (protos.has('galpao_metal')) return protos.get('galpao_metal')!;
+    }
+    if (protos.has('galpao_mill')) return protos.get('galpao_mill')!;
+    if (protos.has('casagod_peak')) return protos.get('casagod_peak')!;
+  }
+
+  // 2. Casa God (2-story Wood/Concrete Mansions) & Large Hangars (17-29 x 22-30.5)
+  if (longD >= 22.0 && shortW >= 15.5) {
+    if (!isIndustrialZone && protos.has('casagod_peak')) {
+      return protos.get('casagod_peak')!;
+    }
+    if (isIndustrialZone) {
+      if (protos.has('galpao_mill') && shortW >= 22.0) return protos.get('galpao_mill')!;
+      if (protos.has('hangar01') && compIdx % 2 === 0) return protos.get('hangar01')!;
+      if (protos.has('building_ind28')) return protos.get('building_ind28')!;
+    }
+    if (protos.has('casagod_peak')) return protos.get('casagod_peak')!;
+    if (protos.has('casa_l')) return protos.get('casa_l')!;
+  }
+
+  // 3. Large Hangars & Industrial Halls (~14.5-19 x 19.5-22)
+  if (longD >= 19.5 && shortW >= 14.5) {
+    if (isIndustrialZone) {
+      if (protos.has('hangar01') && compIdx % 2 === 0) return protos.get('hangar01')!;
+      if (protos.has('building_ind28')) return protos.get('building_ind28')!;
+      if (protos.has('warehouse')) return protos.get('warehouse')!;
+    }
+    if (shortW >= 17.5 && protos.has('casagod_peak')) return protos.get('casagod_peak')!;
+    if (protos.has('casa_l')) return protos.get('casa_l')!;
+    if (protos.has('sobrado_f')) return protos.get('sobrado_f')!;
+  }
+
+  // 4. Rectangular Casa L / Industrial Hall / Long Narrow Buildings (~5.6-15.5 x 19.5-30.5)
+  if (longD >= 19.5 && shortW >= 5.6 && shortW < 15.5) {
+    if (isIndustrialZone && protos.has('ind3')) return protos.get('ind3')!;
+    if (shortW >= 8.2 && protos.has('casa_l')) return protos.get('casa_l')!;
+    if (protos.has('ind3')) return protos.get('ind3')!;
+    if (protos.has('house_single')) return protos.get('house_single')!;
+  }
+
+  // 5. Classic Casa L / Long Multi-Room Houses (~9.2-17.5 x 16.2-19.5)
+  if (longD >= 16.2 && longD <= 19.6 && shortW >= 9.2 && shortW <= 17.5) {
+    if (isIndustrialZone && h < 7.0 && protos.has('warehouse')) return protos.get('warehouse')!;
+    if (protos.has('casa_l')) return protos.get('casa_l')!;
+    if (protos.has('sobrado_f')) return protos.get('sobrado_f')!;
+  }
+
+  // 6. Square Two-Story Sobrado / Wooden-Trim Houses / Warehouses (~10.6-19.5 x 10.8-19.6)
+  if (shortW >= 10.6 && longD >= 10.8 && longD <= 19.6 && aspect <= 1.48) {
+    if (isIndustrialZone) {
+      if (shortW >= 17.0 && h >= 8.5 && protos.has('building_ind28')) return protos.get('building_ind28')!;
+      if (protos.has('warehouse')) return protos.get('warehouse')!;
+    }
+    if (h >= 7.8 && protos.has('sobrado_f')) {
+      const tallPool = ['sobrado_f', 'house_c', 'sobrado_f'].filter((k) => protos.has(k));
+      if (tallPool.length > 0) return protos.get(tallPool[compIdx % tallPool.length])!;
+    }
+    const pool = ['house_b', 'house_c', 'sobrado_f', 'house_single'].filter((k) => protos.has(k));
+    if (pool.length > 0) {
+      return protos.get(pool[compIdx % pool.length])!;
+    }
+  }
+
+  // 7. Garages & Tall Village Houses (~7.6-12.2 x 13.5-18.5)
+  if (shortW >= 7.6 && shortW <= 12.2 && longD >= 13.5 && longD <= 18.5 && h <= 14.5) {
+    if (h >= 9.0 && protos.has('sobrado_f')) return protos.get('sobrado_f')!;
+    if (protos.has('garage') && (isIndustrialZone || compIdx % 3 === 0)) return protos.get('garage')!;
+    if (protos.has('house_single')) return protos.get('house_single')!;
+    if (protos.has('house_b')) return protos.get('house_b')!;
+  }
+
+  // 8. Watchtowers (~6.5-12.5 x 7-13.5, tall 11.2-23.9m)
+  if (shortW >= 6.5 && shortW <= 12.5 && longD >= 7.0 && longD <= 13.5 && h >= 11.2 && h < 24.0) {
+    if (protos.has('building_tower')) return protos.get('building_tower')!;
+  }
+
+  // 9. Medium Rectangular Wooden & Village Houses (~5.5-10.6 x 9.5-16.2)
+  if (shortW >= 5.5 && shortW <= 10.6 && longD >= 9.5 && longD <= 16.2) {
+    if (h >= 9.2 && shortW >= 7.5 && protos.has('sobrado_f')) return protos.get('sobrado_f')!;
+    if (protos.has('house_single')) return protos.get('house_single')!;
+    if (protos.has('house_rimnam')) return protos.get('house_rimnam')!;
+  }
+
+  // 10. Wooden Village Houses, Stilt Houses & Occasional Postos (~4.9-10.5 x 6.5-10.8)
+  if (shortW >= 4.9 && shortW <= 10.5 && longD >= 6.5 && longD <= 10.8) {
+    if (shortW >= 7.0 && compIdx % 7 === 0 && protos.has('petrol')) return protos.get('petrol')!;
+    if (isWoodVillage || compIdx % 3 !== 2) {
+      if (protos.has('house_rimnam')) return protos.get('house_rimnam')!;
+    }
+    if (protos.has('logcabin') && shortW <= 6.8) return protos.get('logcabin')!;
+    if (protos.has('house_single')) return protos.get('house_single')!;
+    if (protos.has('house_rimnam')) return protos.get('house_rimnam')!;
+  }
+
+  // 11. Small Wooden Cabins / Outposts / Guaritas (~2.4-6.4 x 3.2-8.5)
+  if (shortW >= 2.4 && shortW <= 6.4 && longD >= 3.2 && longD <= 8.5) {
+    if (h >= 5.2 && protos.has('outpost')) return protos.get('outpost')!;
+    if (isIndustrialZone && compIdx % 2 === 0 && protos.has('enterance')) return protos.get('enterance')!;
+    if (protos.has('logcabin')) return protos.get('logcabin')!;
+    if (protos.has('house_rimnam') && longD >= 6.0) return protos.get('house_rimnam')!;
+    if (protos.has('enterance')) return protos.get('enterance')!;
+    if (protos.has('outpost')) return protos.get('outpost')!;
+  }
+
+  return null;
+}
+
+interface Tri2D {
+  ax: number; ay: number; az: number;
+  bx: number; by: number; bz: number;
+  cx: number; cy: number; cz: number;
+}
+
+class SimpleTriGrid2D {
+  private readonly cellSize: number;
+  private readonly cells = new Map<string, Tri2D[]>();
+
+  constructor(cellSize = 14) {
+    this.cellSize = cellSize;
+  }
+
+  public addMesh(mesh: THREE.Mesh): void {
+    const geo = mesh.geometry as THREE.BufferGeometry | undefined;
+    const pos = geo?.attributes?.position;
+    if (!pos) return;
+    const idx = geo.index;
+    const triCount = idx ? Math.floor(idx.count / 3) : Math.floor(pos.count / 3);
+    const mw = mesh.matrixWorld;
+    const a = new THREE.Vector3();
+    const b = new THREE.Vector3();
+    const c = new THREE.Vector3();
+
+    for (let t = 0; t < triCount; t++) {
+      const i0 = idx ? idx.getX(t * 3) : t * 3;
+      const i1 = idx ? idx.getX(t * 3 + 1) : t * 3 + 1;
+      const i2 = idx ? idx.getX(t * 3 + 2) : t * 3 + 2;
+      a.fromBufferAttribute(pos, i0).applyMatrix4(mw);
+      b.fromBufferAttribute(pos, i1).applyMatrix4(mw);
+      c.fromBufferAttribute(pos, i2).applyMatrix4(mw);
+
+      const tri: Tri2D = {
+        ax: a.x, ay: a.y, az: a.z,
+        bx: b.x, by: b.y, bz: b.z,
+        cx: c.x, cy: c.y, cz: c.z,
+      };
+      const ix0 = Math.floor(Math.min(a.x, b.x, c.x) / this.cellSize);
+      const ix1 = Math.floor(Math.max(a.x, b.x, c.x) / this.cellSize);
+      const iz0 = Math.floor(Math.min(a.z, b.z, c.z) / this.cellSize);
+      const iz1 = Math.floor(Math.max(a.z, b.z, c.z) / this.cellSize);
+      for (let ix = ix0; ix <= ix1; ix++) {
+        for (let iz = iz0; iz <= iz1; iz++) {
+          const k = `${ix},${iz}`;
+          let list = this.cells.get(k);
+          if (!list) {
+            list = [];
+            this.cells.set(k, list);
+          }
+          list.push(tri);
+        }
+      }
+    }
+  }
+
+  public sampleMaxY(x: number, z: number): number | null {
+    const ix = Math.floor(x / this.cellSize);
+    const iz = Math.floor(z / this.cellSize);
+    const list = this.cells.get(`${ix},${iz}`);
+    if (!list) return null;
+    let best: number | null = null;
+    for (let i = 0; i < list.length; i++) {
+      const t = list[i];
+      const v0x = t.cx - t.ax;
+      const v0z = t.cz - t.az;
+      const v1x = t.bx - t.ax;
+      const v1z = t.bz - t.az;
+      const v2x = x - t.ax;
+      const v2z = z - t.az;
+      const d00 = v0x * v0x + v0z * v0z;
+      const d01 = v0x * v1x + v0z * v1z;
+      const d02 = v0x * v2x + v0z * v2z;
+      const d11 = v1x * v1x + v1z * v1z;
+      const d12 = v1x * v2x + v1z * v2z;
+      const den = d00 * d11 - d01 * d01;
+      if (Math.abs(den) < 1e-8) continue;
+      const inv = 1 / den;
+      const u = (d11 * d02 - d01 * d12) * inv;
+      const v = (d00 * d12 - d01 * d02) * inv;
+      if (u >= -0.015 && v >= -0.015 && u + v <= 1.03) {
+        const y = (1 - u - v) * t.ay + v * t.by + u * t.cy;
+        if (best === null || y > best) best = y;
+      }
+    }
+    return best;
+  }
+
+  public hasNearPoint(x: number, z: number, radius: number): number | null {
+    const ix = Math.floor(x / this.cellSize);
+    const iz = Math.floor(z / this.cellSize);
+    const rSq = radius * radius;
+    let bestY: number | null = null;
+    for (let ox = -1; ox <= 1; ox++) {
+      for (let oz = -1; oz <= 1; oz++) {
+        const list = this.cells.get(`${ix + ox},${iz + oz}`);
+        if (!list) continue;
+        for (let i = 0; i < list.length; i++) {
+          const t = list[i];
+          if (pointInTriXZ(x, z, t.ax, t.az, t.bx, t.bz, t.cx, t.cz)) {
+            const cy = (t.ay + t.by + t.cy) / 3;
+            if (bestY === null || cy > bestY) bestY = cy;
+            continue;
+          }
+          const [c1x, c1z] = closestPointOnSegmentXZ(x, z, t.ax, t.az, t.bx, t.bz);
+          if ((x - c1x) ** 2 + (z - c1z) ** 2 <= rSq) {
+            const cy = (t.ay + t.by + t.cy) / 3;
+            if (bestY === null || cy > bestY) bestY = cy;
+            continue;
+          }
+          const [c2x, c2z] = closestPointOnSegmentXZ(x, z, t.bx, t.bz, t.cx, t.cz);
+          if ((x - c2x) ** 2 + (z - c2z) ** 2 <= rSq) {
+            const cy = (t.ay + t.by + t.cy) / 3;
+            if (bestY === null || cy > bestY) bestY = cy;
+          }
+        }
+      }
+    }
+    return bestY;
+  }
+}
+
+export interface B2LandmarkSpot {
+  x: number;
+  z: number;
+  w: number;
+  d: number;
+  groundY: number;
+  topY: number;
+  name: string;
+}
+
+function integrateBermuda2Remastered(
+  rawBermuda: THREE.Group | null,
+  rawHangar: THREE.Group | null,
+  rawBermuda2: THREE.Group,
+  prototypes: Map<string, BuildingPrototype>,
+): THREE.Group {
+  rawBermuda2.scale.setScalar(BERMUDA_2_SCALE);
+  rawBermuda2.position.set(BERMUDA_2_OFFSET_X, BERMUDA_2_OFFSET_Y, BERMUDA_2_OFFSET_Z);
+  rawBermuda2.updateMatrixWorld(true);
+
+  const bhTerrainGrid = new SimpleTriGrid2D(16);
+  const bhRoadGrid = new SimpleTriGrid2D(14);
+  const combinedTerrainGrid = new SimpleTriGrid2D(16);
+  const existingBuildings: MeshWorldBounds[] = [];
+
+  const EXISTING_NON_BLD_RE =
+    /terrain|ground|water|ocean|sea|sky|cloud|road|highway|airport_road|p_road|runway|unsurfacedroad|grass|tree|bush|palm|pine|rock|cliff|mountain|sand|beach|leave|leaf|leaves|pinecone|trunk|bark|plant|foliage|hedge|shrub|vine|fern|fence|barbed|barrier|lamp|stone bridge|bridge|l_floor|floor\.|Text_Material|mast|electric_tower|crane|plane_a|plane_b|harrier|body\.|pipe_gas|oil_tank|fuel_container|container|cargo|wooden_box|weaponbox|palette|locker|table|chair|sofa|bed|cabinet|door0|wall_a|l_wall_e|wall_wood|ruined|tankplatform|concretetube|box001|l_dts_cementfactory_ground/i;
+
+  const indexExistingWorld = (root: THREE.Group | null) => {
+    if (!root) return;
+    root.updateMatrixWorld(true);
+    const bounds = collectMeshWorldBounds(root);
+    for (let i = 0; i < bounds.length; i++) {
+      const b = bounds[i];
+      if (/Main_Large_Terrain/i.test(b.mesh.name)) {
+        bhTerrainGrid.addMesh(b.mesh);
+        combinedTerrainGrid.addMesh(b.mesh);
+      } else if (/MainHighway|airport_road/i.test(b.mesh.name)) {
+        bhRoadGrid.addMesh(b.mesh);
+      } else if (
+        !EXISTING_NON_BLD_RE.test(b.mesh.name) &&
+        Math.max(b.sx, b.sz) >= 3.0 &&
+        b.sy >= 1.8
+      ) {
+        existingBuildings.push(b);
+      }
+    }
+  };
+  indexExistingWorld(rawBermuda);
+  indexExistingWorld(rawHangar);
+
+  // Spatial bucket for existing bermuda+hangar buildings (30m cells)
+  const bldCells = new Map<string, MeshWorldBounds[]>();
+  for (let i = 0; i < existingBuildings.length; i++) {
+    const b = existingBuildings[i];
+    const k = `${Math.floor(b.cx / 30)},${Math.floor(b.cz / 30)}`;
+    let list = bldCells.get(k);
+    if (!list) {
+      list = [];
+      bldCells.set(k, list);
+    }
+    list.push(b);
+  }
+  const overlapsExistingBuilding = (cx: number, cz: number, shortW: number, longD: number): boolean => {
+    const ix = Math.floor(cx / 30);
+    const iz = Math.floor(cz / 30);
+    const myR = Math.max(shortW, longD) * 0.5;
+    for (let ox = -2; ox <= 2; ox++) {
+      for (let oz = -2; oz <= 2; oz++) {
+        const list = bldCells.get(`${ix + ox},${iz + oz}`);
+        if (!list) continue;
+        for (let i = 0; i < list.length; i++) {
+          const eb = list[i];
+          const ebR = Math.max(eb.sx, eb.sz) * 0.5;
+          const ebShort = Math.min(eb.sx, eb.sz) * 0.5;
+          const closeCenter =
+            Math.hypot(eb.cx - cx, eb.cz - cz) <
+            Math.min(ebR + myR, ebShort + shortW * 0.5 + 4.5) * 0.78 + 2.2;
+          const boxOverlap =
+            Math.abs(eb.cx - cx) < eb.sx * 0.42 + longD * 0.30 &&
+            Math.abs(eb.cz - cz) < eb.sz * 0.42 + longD * 0.30;
+          if (closeCenter || boxOverlap) {
+            return true;
+          }
+        }
+      }
+    }
+    return false;
+  };
+
+  let terrainMesh: THREE.Mesh | null = null;
+  let roadMesh: THREE.Mesh | null = null;
+  let waterMesh: THREE.Mesh | null = null;
+  let rockWallMesh: THREE.Mesh | null = null;
+  const buildingMeshes: THREE.Mesh[] = [];
+  const b2FullTerrainGrid = new SimpleTriGrid2D(18);
+
+  rawBermuda2.traverse((node) => {
+    if (!(node as THREE.Mesh).isMesh) return;
+    const mesh = node as THREE.Mesh;
+    const nName = `${mesh.name} ${mesh.parent?.name ?? ''}`;
+    if (/Object_0|Object_3/i.test(nName) && !/Material_00/.test(nName)) {
+      // Stone_Bridge004 is already represented in higher detail by hangar.glb Stone bridge
+      mesh.visible = false;
+      mesh.parent?.remove(mesh);
+    } else if (/Material_001/i.test(nName)) {
+      mesh.name = 'B2_NeoParadise_Terrain';
+      terrainMesh = mesh;
+      b2FullTerrainGrid.addMesh(mesh);
+    } else if (/Object_2|Object_7/i.test(nName)) {
+      mesh.name = 'B2_NeoParadise_Road';
+      roadMesh = mesh;
+    } else if (/Object_1|Object_5/i.test(nName)) {
+      mesh.name = 'B2_NeoParadise_RockWall';
+      rockWallMesh = mesh;
+    } else if (/Material_004/i.test(nName)) {
+      mesh.name = 'B2_NeoParadise_Water';
+      waterMesh = mesh;
+    } else if (/Material_002/i.test(nName)) {
+      mesh.name = 'B2_NeoParadise_Building_LOD4_0';
+      buildingMeshes.push(mesh);
+    } else if (/Material_003/i.test(nName)) {
+      mesh.name = 'B2_NeoParadise_Building_LOD4_1';
+      buildingMeshes.push(mesh);
+    }
+  });
+
+  const vA = new THREE.Vector3();
+  const vB = new THREE.Vector3();
+  const vC = new THREE.Vector3();
+
+  // 1. Filter B2 terrain triangles to ONLY fill missing NW/edges or higher plateaus above sunken BH edges
+  if (terrainMesh) {
+    const tm = terrainMesh as THREE.Mesh;
+    const geo = tm.geometry as THREE.BufferGeometry;
+    const pos = geo.attributes.position;
+    const idx = geo.index;
+    if (pos && idx) {
+      const keptIdx: number[] = [];
+      const triCount = Math.floor(idx.count / 3);
+      for (let t = 0; t < triCount; t++) {
+        const i0 = idx.getX(t * 3);
+        const i1 = idx.getX(t * 3 + 1);
+        const i2 = idx.getX(t * 3 + 2);
+        vA.fromBufferAttribute(pos, i0).applyMatrix4(tm.matrixWorld);
+        vB.fromBufferAttribute(pos, i1).applyMatrix4(tm.matrixWorld);
+        vC.fromBufferAttribute(pos, i2).applyMatrix4(tm.matrixWorld);
+
+        const cx = (vA.x + vB.x + vC.x) / 3;
+        const cy = (vA.y + vB.y + vC.y) / 3;
+        const cz = (vA.z + vB.z + vC.z) / 3;
+
+        const bhMid = bhTerrainGrid.sampleMaxY(cx, cz);
+        const bhA = bhTerrainGrid.sampleMaxY(vA.x, vA.z);
+        const bhB = bhTerrainGrid.sampleMaxY(vB.x, vB.z);
+        const bhC = bhTerrainGrid.sampleMaxY(vC.x, vC.z);
+
+        const missingAny = bhMid === null || bhA === null || bhB === null || bhC === null;
+        const raisedPlateau = bhMid !== null && cy > bhMid + 1.5 && cy > BERMUDA_GLB_WATER_Y - 1.2;
+        if (missingAny || raisedPlateau) {
+          keptIdx.push(i0, i1, i2);
+        }
+      }
+      geo.setIndex(keptIdx);
+      geo.computeBoundingBox();
+      geo.computeBoundingSphere();
+      combinedTerrainGrid.addMesh(tm);
+    }
+  }
+
+  // 2. Filter B2 roads against existing MainHighway/airport_road and drape remaining roads cleanly onto terrain
+  if (roadMesh) {
+    const rm = roadMesh as THREE.Mesh;
+    const geo = rm.geometry as THREE.BufferGeometry;
+    const pos = geo.attributes.position;
+    const idx = geo.index;
+    if (pos && idx) {
+      const keptIdx: number[] = [];
+      const roadVertsToSnap = new Set<number>();
+      const triCount = Math.floor(idx.count / 3);
+      for (let t = 0; t < triCount; t++) {
+        const i0 = idx.getX(t * 3);
+        const i1 = idx.getX(t * 3 + 1);
+        const i2 = idx.getX(t * 3 + 2);
+        vA.fromBufferAttribute(pos, i0).applyMatrix4(rm.matrixWorld);
+        vB.fromBufferAttribute(pos, i1).applyMatrix4(rm.matrixWorld);
+        vC.fromBufferAttribute(pos, i2).applyMatrix4(rm.matrixWorld);
+        const cx = (vA.x + vB.x + vC.x) / 3;
+        const cy = (vA.y + vB.y + vC.y) / 3;
+        const cz = (vA.z + vB.z + vC.z) / 3;
+        const nearRoadY = bhRoadGrid.hasNearPoint(cx, cz, 4.2);
+        if (nearRoadY !== null && Math.abs(cy - nearRoadY) < 6.0) {
+          continue;
+        }
+        keptIdx.push(i0, i1, i2);
+        roadVertsToSnap.add(i0);
+        roadVertsToSnap.add(i1);
+        roadVertsToSnap.add(i2);
+      }
+      const invRoadMat = new THREE.Matrix4().copy(rm.matrixWorld).invert();
+      roadVertsToSnap.forEach((vi) => {
+        vA.fromBufferAttribute(pos, vi).applyMatrix4(rm.matrixWorld);
+        const tY = combinedTerrainGrid.sampleMaxY(vA.x, vA.z);
+        if (tY !== null && tY > BERMUDA_GLB_WATER_Y - 1.5 && Math.abs(vA.y - tY) < 15.0) {
+          vA.y = tY + 0.14;
+          vA.applyMatrix4(invRoadMat);
+          pos.setXYZ(vi, vA.x, vA.y, vA.z);
+        }
+      });
+      pos.needsUpdate = true;
+      geo.setIndex(keptIdx);
+      geo.computeBoundingBox();
+      geo.computeBoundingSphere();
+
+      const applyRoadOffset = (mat: THREE.Material) => {
+        mat.polygonOffset = true;
+        mat.polygonOffsetFactor = -1;
+        mat.polygonOffsetUnits = -1;
+      };
+      if (Array.isArray(rm.material)) rm.material.forEach(applyRoadOffset);
+      else if (rm.material) applyRoadOffset(rm.material);
+    }
+  }
+
+  // 3. Keep inland river/dam water triangles cleanly above ocean skirt (-2.38m)
+  if (waterMesh) {
+    const wm = waterMesh as THREE.Mesh;
+    const geo = wm.geometry as THREE.BufferGeometry;
+    const pos = geo.attributes.position;
+    const idx = geo.index;
+    if (pos && idx) {
+      const keptIdx: number[] = [];
+      const triCount = Math.floor(idx.count / 3);
+      for (let t = 0; t < triCount; t++) {
+        const i0 = idx.getX(t * 3);
+        const i1 = idx.getX(t * 3 + 1);
+        const i2 = idx.getX(t * 3 + 2);
+        vA.fromBufferAttribute(pos, i0).applyMatrix4(wm.matrixWorld);
+        vB.fromBufferAttribute(pos, i1).applyMatrix4(wm.matrixWorld);
+        vC.fromBufferAttribute(pos, i2).applyMatrix4(wm.matrixWorld);
+        if (Math.max(vA.y, vB.y, vC.y) >= BERMUDA_GLB_WATER_Y - 0.1) {
+          keptIdx.push(i0, i1, i2);
+        }
+      }
+      geo.setIndex(keptIdx);
+      geo.computeBoundingBox();
+      geo.computeBoundingSphere();
+    }
+  }
+
+  // Keep rockwall safely initialized
+  if (rockWallMesh) {
+    const rw = rockWallMesh as THREE.Mesh;
+    rw.geometry?.computeBoundingBox();
+    rw.geometry?.computeBoundingSphere();
+  }
+
+  // 4. Connected-component breakdown on NeoParadise_Building_LOD4_0/1:
+  //    - Strip components overlapping existing bermuda+hangar buildings
+  //    - Replace matching footprints with real enterable interior prototypes
+  //    - Shift surviving unique landmark LOD4 shells vertically to sit flush on combined terrain
+  interface B2Component {
+    meshIdx: number;
+    tris: number[];
+    vertIndices: Set<number>;
+    cx: number;
+    cz: number;
+    shortW: number;
+    longD: number;
+    longYaw: number;
+    minY: number;
+    maxY: number;
+    h: number;
+    removed: boolean;
+    replaced: boolean;
+  }
+
+  const allComps: B2Component[] = [];
+  const meshData: Array<{
+    mesh: THREE.Mesh;
+    pos: THREE.BufferAttribute;
+    idx: THREE.BufferAttribute;
+    worldVerts: Float32Array;
+  }> = [];
+
+  for (let mIdx = 0; mIdx < buildingMeshes.length; mIdx++) {
+    const bm = buildingMeshes[mIdx];
+    const geo = bm.geometry as THREE.BufferGeometry;
+    const pos = geo.attributes.position as THREE.BufferAttribute | undefined;
+    const idx = geo.index;
+    if (!pos || !idx) continue;
+
+    const worldVerts = new Float32Array(pos.count * 3);
+    for (let i = 0; i < pos.count; i++) {
+      vA.fromBufferAttribute(pos, i).applyMatrix4(bm.matrixWorld);
+      worldVerts[i * 3] = vA.x;
+      worldVerts[i * 3 + 1] = vA.y;
+      worldVerts[i * 3 + 2] = vA.z;
+    }
+    meshData.push({ mesh: bm, pos, idx, worldVerts });
+
+    const triCount = Math.floor(idx.count / 3);
+    const parent = new Int32Array(triCount);
+    for (let i = 0; i < triCount; i++) parent[i] = i;
+    const find = (x: number): number => {
+      while (parent[x] !== x) {
+        parent[x] = parent[parent[x]];
+        x = parent[x];
+      }
+      return x;
+    };
+    const union = (a: number, b: number) => {
+      const ra = find(a);
+      const rb = find(b);
+      if (ra !== rb) parent[rb] = ra;
+    };
+
+    const pKeyToTri = new Map<string, number>();
+    for (let t = 0; t < triCount; t++) {
+      for (let k = 0; k < 3; k++) {
+        const vi = idx.getX(t * 3 + k);
+        const vx = worldVerts[vi * 3];
+        const vy = worldVerts[vi * 3 + 1];
+        const vz = worldVerts[vi * 3 + 2];
+        const pk = `${Math.round(vx * 20)},${Math.round(vy * 20)},${Math.round(vz * 20)}`;
+        const prev = pKeyToTri.get(pk);
+        if (prev !== undefined) union(t, prev);
+        else pKeyToTri.set(pk, t);
+      }
+    }
+
+    const groups = new Map<number, number[]>();
+    for (let t = 0; t < triCount; t++) {
+      const r = find(t);
+      let list = groups.get(r);
+      if (!list) {
+        list = [];
+        groups.set(r, list);
+      }
+      list.push(t);
+    }
+
+    groups.forEach((tris) => {
+      const vertSet = new Set<number>();
+      const ptsXZ: number[] = [];
+      let minY = Infinity;
+      let maxY = -Infinity;
+      for (let i = 0; i < tris.length; i++) {
+        const t = tris[i];
+        for (let k = 0; k < 3; k++) {
+          const vi = idx.getX(t * 3 + k);
+          if (!vertSet.has(vi)) {
+            vertSet.add(vi);
+            const wx = worldVerts[vi * 3];
+            const wy = worldVerts[vi * 3 + 1];
+            const wz = worldVerts[vi * 3 + 2];
+            ptsXZ.push(wx, wz);
+            if (wy < minY) minY = wy;
+            if (wy > maxY) maxY = wy;
+          }
+        }
+      }
+      const obb = computePointsObbXZ(ptsXZ, minY, maxY);
+      const h = obb.maxY - obb.minY;
+      const overlaps = overlapsExistingBuilding(obb.cx, obb.cz, obb.shortW, obb.longD);
+      allComps.push({
+        meshIdx: meshData.length - 1,
+        tris,
+        vertIndices: vertSet,
+        cx: obb.cx,
+        cz: obb.cz,
+        shortW: obb.shortW,
+        longD: obb.longD,
+        longYaw: obb.longYaw,
+        minY: obb.minY,
+        maxY: obb.maxY,
+        h,
+        removed: overlaps,
+        replaced: false,
+      });
+    });
+  }
+
+  // Sort larger primary bases first so stacked concentric roofs get stripped cleanly when their base is replaced
+  allComps.sort((a, b) => b.shortW * b.longD - a.shortW * a.longD);
+
+  const replacedBuildingsGroup = new THREE.Group();
+  replacedBuildingsGroup.name = 'B2_InteriorReplacements';
+  const landmarkSpots: B2LandmarkSpot[] = [];
+
+  for (let i = 0; i < allComps.length; i++) {
+    const comp = allComps[i];
+    if (comp.removed) continue;
+    if (comp.h < 1.2 || Math.max(comp.shortW, comp.longD) < 3.0) {
+      // Keep flat compound pads cleanly
+      continue;
+    }
+
+    const proto = matchBuildingPrototype(
+      comp.shortW,
+      comp.longD,
+      comp.h,
+      comp.cx,
+      comp.cz,
+      i,
+      prototypes,
+    );
+
+    const centerTerrY = combinedTerrainGrid.sampleMaxY(comp.cx, comp.cz);
+    if (proto) {
+      comp.removed = true;
+      comp.replaced = true;
+
+      // Strip any smaller concentric/stacked roof shells sitting on top of the replaced footprint
+      const roofRadius = Math.max(4.8, Math.min(comp.shortW, comp.longD) * 0.35);
+      for (let j = i + 1; j < allComps.length; j++) {
+        const sub = allComps[j];
+        if (sub.removed) continue;
+        if (
+          Math.hypot(sub.cx - comp.cx, sub.cz - comp.cz) < roofRadius &&
+          sub.longD <= comp.longD + 3.0
+        ) {
+          sub.removed = true;
+        }
+      }
+
+      // Compute clean ground Y across footprint center + corners so no door floats on hills
+      let placeY = centerTerrY ?? comp.minY;
+      if (centerTerrY !== null) {
+        let minCorner = centerTerrY;
+        const rProbe = Math.min(comp.shortW, comp.longD) * 0.32;
+        for (let a = 0; a < 4; a++) {
+          const ang = comp.longYaw + (a * Math.PI) * 0.5;
+          const cy = combinedTerrainGrid.sampleMaxY(
+            comp.cx + Math.cos(ang) * rProbe,
+            comp.cz + Math.sin(ang) * rProbe,
+          );
+          if (cy !== null && cy < minCorner) minCorner = cy;
+        }
+        placeY = Math.max(minCorner, centerTerrY - 0.55) - 0.16;
+      }
+
+      const clone = proto.group.clone(true);
+      const sx = THREE.MathUtils.clamp(comp.shortW / proto.shortW, 0.80, 1.28);
+      const sz = THREE.MathUtils.clamp(comp.longD / proto.longD, 0.80, 1.28);
+      const sy = THREE.MathUtils.clamp((sx + sz) * 0.5, 0.88, 1.16);
+      clone.position.set(comp.cx, placeY, comp.cz);
+      clone.rotation.y = comp.longYaw + (i % 2 === 1 ? Math.PI : 0);
+      clone.scale.set(sx, sy, sz);
+      replacedBuildingsGroup.add(clone);
+    } else {
+      // Unmatched unique landmark shell: snap vertically if BH terrain differs from B2 terrain
+      const b2Y = b2FullTerrainGrid.sampleMaxY(comp.cx, comp.cz);
+      let shiftY = 0;
+      if (centerTerrY !== null && b2Y !== null) {
+        const diff = centerTerrY - b2Y;
+        if (Math.abs(diff) > 0.35 && Math.abs(diff) < 25.0) {
+          shiftY = diff;
+          const md = meshData[comp.meshIdx];
+          comp.vertIndices.forEach((vi) => {
+            md.worldVerts[vi * 3 + 1] += diff;
+          });
+        }
+      }
+      landmarkSpots.push({
+        x: comp.cx,
+        z: comp.cz,
+        w: Math.min(48, Math.max(6, comp.shortW)),
+        d: Math.min(48, Math.max(6, comp.longD)),
+        groundY: centerTerrY ?? comp.minY + shiftY,
+        topY: comp.maxY + shiftY,
+        name: 'B2_Landmark',
+      });
+    }
+  }
+
+  // Rebuild compacted index buffers & updated vertex Y coordinates for NeoParadise_Building_LOD4_0/1
+  for (let mIdx = 0; mIdx < meshData.length; mIdx++) {
+    const md = meshData[mIdx];
+    const keptIdx: number[] = [];
+    const invM = new THREE.Matrix4().copy(md.mesh.matrixWorld).invert();
+    const touchedVerts = new Set<number>();
+
+    for (let c = 0; c < allComps.length; c++) {
+      const comp = allComps[c];
+      if (comp.meshIdx !== mIdx || comp.removed) continue;
+      for (let t = 0; t < comp.tris.length; t++) {
+        const triIdx = comp.tris[t];
+        const i0 = md.idx.getX(triIdx * 3);
+        const i1 = md.idx.getX(triIdx * 3 + 1);
+        const i2 = md.idx.getX(triIdx * 3 + 2);
+        keptIdx.push(i0, i1, i2);
+        touchedVerts.add(i0);
+        touchedVerts.add(i1);
+        touchedVerts.add(i2);
+      }
+    }
+
+    touchedVerts.forEach((vi) => {
+      vA.set(md.worldVerts[vi * 3], md.worldVerts[vi * 3 + 1], md.worldVerts[vi * 3 + 2]).applyMatrix4(invM);
+      md.pos.setXYZ(vi, vA.x, vA.y, vA.z);
+    });
+    md.pos.needsUpdate = true;
+    const geo = md.mesh.geometry as THREE.BufferGeometry;
+    geo.setIndex(keptIdx);
+    geo.computeBoundingBox();
+    geo.computeBoundingSphere();
+  }
+
+  rawBermuda2.userData.b2LandmarkSpots = landmarkSpots;
+  rawBermuda2.updateMatrixWorld(true);
+  return replacedBuildingsGroup;
 }
 
 export async function preloadExternalWorldAssets(
@@ -191,13 +1396,20 @@ export async function preloadExternalWorldAssets(
     loader.setDRACOLoader(dracoLoader);
     registerSpecGlossPlugin(loader);
 
-    onProgress?.(68, 'Carregando avião, lobby, Gladiadores e ilha Bermuda...');
+    onProgress?.(68, 'Carregando avião, lobby, Gladiadores e Bermuda completa...');
 
-    const [rawAirplane, rawLobby, rawGladiadores, rawBermuda] = await Promise.all([
-      loadGlbScene(loader, encodeURI('/3d/avião.glb')),
-      loadGlbScene(loader, '/3d/lobby.glb'),
-      loadGlbScene(loader, '/3d/gladiadores.glb'),
-      loadGlbScene(loader, '/3d/bermuda.glb'),
+    const [rawAirplane, rawLobby, rawGladiadores, rawBermuda, localHangar, localBermuda2] =
+      await Promise.all([
+        loadGlbScene(loader, encodeURI('/3d/avião.glb')),
+        loadGlbScene(loader, '/3d/lobby.glb'),
+        loadGlbScene(loader, '/3d/gladiadores.glb'),
+        loadGlbScene(loader, '/3d/bermuda.glb'),
+        loadGlbScene(loader, '/3d/hangar.glb'),
+        loadGlbScene(loader, '/3d/bermuda_2.glb'),
+      ]);
+    const [rawHangar, rawBermuda2] = await Promise.all([
+      localHangar ? Promise.resolve(localHangar) : loadGlbScene(loader, HANGAR_REMOTE_URL),
+      localBermuda2 ? Promise.resolve(localBermuda2) : loadGlbScene(loader, BERMUDA_2_REMOTE_URL),
     ]);
 
     let airplaneTemplate: THREE.Group | null = null;
@@ -231,14 +1443,38 @@ export async function preloadExternalWorldAssets(
     }
 
     let bermudaTemplate: THREE.Group | null = null;
-    if (rawBermuda) {
-      prepareModelMaterials(rawBermuda, false, false, {
-        hideWatermark: true,
-      });
+    if (rawBermuda || rawHangar || rawBermuda2) {
       const wrapper = new THREE.Group();
-      rawBermuda.scale.setScalar(BERMUDA_GLB_SCALE);
-      rawBermuda.position.set(BERMUDA_GLB_OFFSET_X, 0, BERMUDA_GLB_OFFSET_Z);
-      wrapper.add(rawBermuda);
+      if (rawBermuda) {
+        prepareModelMaterials(rawBermuda, false, false, {
+          hideWatermark: true,
+        });
+        rawBermuda.scale.setScalar(BERMUDA_GLB_SCALE);
+        rawBermuda.position.set(BERMUDA_GLB_OFFSET_X, 0, BERMUDA_GLB_OFFSET_Z);
+        rawBermuda.updateMatrixWorld(true);
+        wrapper.add(rawBermuda);
+      }
+      if (rawHangar) {
+        prepareModelMaterials(rawHangar, false, false, {
+          hideWatermark: true,
+        });
+        cleanupAndAlignHangarModel(rawBermuda, rawHangar);
+        wrapper.add(rawHangar);
+      }
+      if (rawBermuda2) {
+        prepareModelMaterials(rawBermuda2, false, false, {
+          hideWatermark: true,
+        });
+        const interiorProtos = extractInteriorBuildingPrototypes([rawBermuda, rawHangar]);
+        const replacedGroup = integrateBermuda2Remastered(
+          rawBermuda,
+          rawHangar,
+          rawBermuda2,
+          interiorProtos,
+        );
+        wrapper.add(rawBermuda2);
+        wrapper.add(replacedGroup);
+      }
       wrapper.updateMatrixWorld(true);
       bermudaTemplate = wrapper;
     }
@@ -416,7 +1652,7 @@ export class MeshCollisionGrid {
     root.traverse((node) => {
       if (!(node as THREE.Mesh).isMesh) return;
       const mesh = node as THREE.Mesh;
-      if (!mesh.visible || WATERMARK_RE.test(mesh.name)) return;
+      if (!mesh.visible || WATERMARK_RE.test(mesh.name) || /B2_NeoParadise_Water/i.test(mesh.name)) return;
       const geo = mesh.geometry as THREE.BufferGeometry | undefined;
       if (!geo) return;
       const posAttr = geo.attributes.position;
@@ -859,7 +2095,7 @@ export interface BermudaBuildingSpot {
 }
 
 const SKIP_BUILDING_RE =
-  /terrain|water|ocean|sea|sky|cloud|road|highway|airport_road|p_road|grass|tree|bush|palm|rock|cliff|mountain|sand|beach|Text_Material/i;
+  /terrain|water|ocean|sea|sky|cloud|highway|airport_road|p_road|road|runway|grass|tree|bush|palm|rock|cliff|mountain|sand|beach|leave|leaf|leaves|pinecone|trunk|bark|plant|foliage|hedge|shrub|vine|fern|fence|barbed|barrier|lamp|stone bridge|bridge|l_floor|floor\.|ground\.|Text_Material|B2_NeoParadise/i;
 
 export function extractBermudaBuildingSpots(
   root: THREE.Object3D,
@@ -872,7 +2108,26 @@ export function extractBermudaBuildingSpots(
   const size = new THREE.Vector3();
 
   root.traverse((node) => {
-    if (!(node as THREE.Mesh).isMesh) return;
+    const landmarkSpots = node.userData?.b2LandmarkSpots as B2LandmarkSpot[] | undefined;
+    if (Array.isArray(landmarkSpots)) {
+      for (let i = 0; i < landmarkSpots.length; i++) {
+        const ls = landmarkSpots[i];
+        if (ls.groundY < BERMUDA_GLB_WATER_Y + 0.1) continue;
+        if (spots.some((sp) => Math.hypot(sp.x - ls.x, sp.z - ls.z) < 7.0)) continue;
+        spots.push({
+          x: ls.x,
+          z: ls.z,
+          w: ls.w,
+          d: ls.d,
+          groundY: ls.groundY,
+          topY: ls.topY,
+          secondFloorY: null,
+          name: ls.name,
+        });
+      }
+    }
+
+    if (!(node as THREE.Mesh).isMesh || (node as THREE.InstancedMesh).isInstancedMesh) return;
     const mesh = node as THREE.Mesh;
     if (!mesh.visible || SKIP_BUILDING_RE.test(mesh.name)) return;
     const geo = mesh.geometry as THREE.BufferGeometry | undefined;
@@ -886,8 +2141,8 @@ export function extractBermudaBuildingSpots(
 
     // Keep real house/compound/hangar structures inside the island bounds
     if (
-      Math.abs(center.x) > 940 ||
-      Math.abs(center.z) > 840 ||
+      Math.abs(center.x) > 950 ||
+      Math.abs(center.z) > 920 ||
       size.x < 4.5 ||
       size.z < 4.5 ||
       size.x > 160 ||

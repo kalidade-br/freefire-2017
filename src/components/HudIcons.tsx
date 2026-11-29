@@ -314,6 +314,58 @@ export const IconVehicleSvg: React.FC<IconProps> = ({ className = 'w-5 h-5' }) =
   </svg>
 );
 
+export const IconVehicleHealthSvg: React.FC<{
+  hpRatio: number;
+  isBurning?: boolean;
+  className?: string;
+}> = ({ hpRatio, isBurning = false, className = 'w-8 h-8' }) => {
+  const clamped = Math.max(0, Math.min(1, hpRatio));
+  // Car geometry in viewBox 24x24 spans y=5 (20.8%) to y=18.5 (77.1%)
+  const topInsetPct = 20.8 + (1 - clamped) * 56.3;
+  const activeColor = isBurning
+    ? 'text-red-500 animate-pulse'
+    : clamped < 0.65
+      ? 'text-amber-400'
+      : 'text-white';
+
+  return (
+    <div className={`relative inline-flex items-center justify-center ${className}`}>
+      {/* Dim depleted silhouette underneath */}
+      <svg
+        viewBox="0 0 24 24"
+        fill="none"
+        className="w-full h-full text-white/25 drop-shadow-[0_1px_2px_rgba(0,0,0,0.95)]"
+        aria-hidden="true"
+      >
+        <path
+          d="M5 11L7 6.5C7.4 5.6 8.2 5 9.2 5H14.8C15.8 5 16.6 5.6 17 6.5L19 11V17.5C19 18.1 18.5 18.5 17.9 18.5H16.8C16.2 18.5 15.8 18.1 15.8 17.5V16.5H8.2V17.5C8.2 18.1 7.8 18.5 7.2 18.5H6.1C5.5 18.5 5 18.1 5 17.5V11Z"
+          fill="currentColor"
+          stroke="rgba(0,0,0,0.65)"
+          strokeWidth="1"
+        />
+        <path d="M7.5 10.5L8.6 7.2H15.4L16.5 10.5H7.5Z" fill="#0f172a" fillOpacity="0.6" />
+      </svg>
+
+      {/* Active remaining HP fill clipped from top to bottom */}
+      <svg
+        viewBox="0 0 24 24"
+        fill="none"
+        className={`absolute inset-0 w-full h-full drop-shadow-[0_1px_3px_rgba(0,0,0,0.95)] transition-[clip-path] duration-150 ease-out ${activeColor}`}
+        style={{ clipPath: `inset(${topInsetPct}% 0 0 0)` }}
+        aria-hidden="true"
+      >
+        <path
+          d="M5 11L7 6.5C7.4 5.6 8.2 5 9.2 5H14.8C15.8 5 16.6 5.6 17 6.5L19 11V17.5C19 18.1 18.5 18.5 17.9 18.5H16.8C16.2 18.5 15.8 18.1 15.8 17.5V16.5H8.2V17.5C8.2 18.1 7.8 18.5 7.2 18.5H6.1C5.5 18.5 5 18.1 5 17.5V11Z"
+          fill="currentColor"
+        />
+        <path d="M7.5 10.5L8.6 7.2H15.4L16.5 10.5H7.5Z" fill="#0f172a" />
+        <circle cx="8" cy="13.5" r="1.2" fill="#fde047" />
+        <circle cx="16" cy="13.5" r="1.2" fill="#fde047" />
+      </svg>
+    </div>
+  );
+};
+
 export const RankEmblemSvg: React.FC<{
   color: string;
   accent: string;
@@ -428,4 +480,36 @@ export const IconSurfboardSvg: React.FC<IconProps> = ({ className = 'w-6 h-6' })
   </svg>
 );
 
+export const IconHandUseSvg: React.FC<IconProps> = ({ className = 'w-6 h-6' }) => (
+  <svg viewBox="0 0 32 32" fill="none" className={className} aria-hidden="true">
+    <path
+      d="M14 5.5C14 4.4 14.9 3.5 16 3.5C17.1 3.5 18 4.4 18 5.5V15H19.4V8.2C19.4 7.2 20.2 6.4 21.2 6.4C22.2 6.4 23 7.2 23 8.2V16H24.2C25.2 16 26 16.8 26 17.8V21.2C26 25.4 22.8 28.5 18.2 28.5H15.2C12.3 28.5 9.8 26.9 8.4 24.3L5.6 18.8C5.1 17.8 5.5 16.6 6.5 16.1C7.4 15.7 8.5 16 9.1 16.8L11.2 19.6V7.5C11.2 6.4 12.1 5.5 13.2 5.5C13.5 5.5 13.8 5.6 14 5.7V5.5Z"
+      fill="currentColor"
+    />
+  </svg>
+);
 
+export const IconSteeringWheelSvg: React.FC<IconProps> = ({ className = 'w-6 h-6' }) => (
+  <svg viewBox="0 0 32 32" fill="none" className={className} aria-hidden="true">
+    <circle cx="16" cy="16" r="11" stroke="currentColor" strokeWidth="2.8" />
+    <circle cx="16" cy="16" r="3" fill="currentColor" />
+    <path
+      d="M6.2 14.2H13.2M18.8 14.2H25.8M16 19V26.8"
+      stroke="currentColor"
+      strokeWidth="2.6"
+      strokeLinecap="round"
+    />
+  </svg>
+);
+
+export const IconReviveSvg: React.FC<IconProps> = ({ className = 'w-6 h-6' }) => (
+  <svg viewBox="0 0 32 32" fill="none" className={className} aria-hidden="true">
+    <circle cx="16" cy="16" r="11.5" stroke="currentColor" strokeWidth="2" strokeOpacity="0.45" />
+    <path
+      d="M16 9V23M9 16H23"
+      stroke="currentColor"
+      strokeWidth="4"
+      strokeLinecap="round"
+    />
+  </svg>
+);

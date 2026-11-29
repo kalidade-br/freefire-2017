@@ -1165,7 +1165,14 @@ export interface HudSnapshot {
   nearbyLootLabel: string | null;
   nearbyLoots: NearbyLootSlot[];
   nearbyVending: { id: string; label: string } | null;
-  nearbyVehicle: { id: string; name: string; kind: VehicleKind; hp: number; maxHp: number } | null;
+  nearbyVehicle: {
+    id: string;
+    name: string;
+    kind: VehicleKind;
+    hp: number;
+    maxHp: number;
+    hasDriver: boolean;
+  } | null;
   inVehicle: VehicleHudState | null;
   vendingLocations: Array<{ x: number; z: number }>;
   vehicleLocations: Array<{ x: number; z: number; kind: VehicleKind; destroyed: boolean }>;

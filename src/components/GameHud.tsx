@@ -59,16 +59,19 @@ import {
   IconFistSvg,
   IconGlooSvg,
   IconGrenadeSvg,
+  IconHandUseSvg,
   IconHelmetSvg,
   IconJumpSvg,
+  IconMedkitSvg,
   IconProneSvg,
   IconReloadSvg,
+  IconReviveSvg,
   IconScopeSvg,
   IconSprintSvg,
+  IconSteeringWheelSvg,
   IconSurfboardSvg,
   IconVaultSvg,
-  IconVehicleSvg,
-  IconVendingSvg,
+  IconVehicleHealthSvg,
   IconVestSvg,
   RankEmblemSvg,
 } from './HudIcons';
@@ -2405,6 +2408,64 @@ export const GameHud: React.FC<GameHudProps> = ({
         </div>
       )}
 
+      {/* MEDKIT REVERSE CIRCULAR COUNTDOWN BELOW CENTER CROSSHAIR (4 -> 0) */}
+      {isGroundCombat &&
+        !hideGameplayHud &&
+        !isPaused &&
+        !hud.isPlayerDowned &&
+        hud.usingMedkit &&
+        (() => {
+          const totalSec = 4;
+          const clampedProgress = Math.max(0, Math.min(1, hud.medkitProgress));
+          const remainingRatio = 1 - clampedProgress;
+          const remainingSec = Math.max(
+            0,
+            Math.min(totalSec, Math.round(remainingRatio * totalSec)),
+          );
+          const radius = 23;
+          const circumference = 2 * Math.PI * radius;
+          const dashOffset = -circumference * clampedProgress;
+          return (
+            <div className="pointer-events-none select-none fixed left-1/2 top-1/2 -translate-x-1/2 translate-y-7 z-20 flex flex-col items-center">
+              <div className="relative w-14 h-14 flex items-center justify-center">
+                <div className="absolute inset-1 rounded-full bg-black/55 backdrop-blur-[1px]" />
+                <svg
+                  viewBox="0 0 56 56"
+                  className="w-14 h-14 -rotate-90 drop-shadow-[0_2px_6px_rgba(0,0,0,0.85)]"
+                  aria-hidden="true"
+                >
+                  <circle
+                    cx="28"
+                    cy="28"
+                    r={radius}
+                    fill="none"
+                    stroke="rgba(255,255,255,0.18)"
+                    strokeWidth="3.5"
+                  />
+                  <circle
+                    cx="28"
+                    cy="28"
+                    r={radius}
+                    fill="none"
+                    stroke="#34d399"
+                    strokeWidth="3.5"
+                    strokeLinecap="round"
+                    strokeDasharray={circumference}
+                    strokeDashoffset={dashOffset}
+                    className="transition-[stroke-dashoffset] duration-75 linear"
+                  />
+                </svg>
+                <div className="absolute inset-0 flex flex-col items-center justify-center">
+                  <IconMedkitSvg className="w-5 h-5 text-emerald-300 drop-shadow" />
+                  <span className="text-[11px] font-mono font-black leading-none text-white tabular-nums drop-shadow-[0_1px_2px_rgba(0,0,0,0.95)] mt-0.5">
+                    {remainingSec}
+                  </span>
+                </div>
+              </div>
+            </div>
+          );
+        })()}
+
       {/* Floating Damage Numbers (Peito = Branco/Dourado, Capa = Vermelho Vivo estilo 4x) */}
       {isGroundCombat &&
         !isPaused &&
@@ -2627,122 +2688,118 @@ export const GameHud: React.FC<GameHudProps> = ({
           </div>
         )}
 
-        {isGroundCombat && !hud.isPlayerDowned && hud.reviveTarget && hud.reviveProgress <= 0 && (
-          <button
-            type="button"
-            onPointerDown={(e) => {
-              e.stopPropagation();
-              e.preventDefault();
-              input.triggerRevive();
-            }}
-            className="pointer-events-auto touch-none flex items-center gap-2 px-5 py-2.5 bg-emerald-500 hover:bg-emerald-400 active:scale-95 border-2 border-white text-black font-black text-xs uppercase tracking-wider shadow-2xl cursor-pointer animate-pulse"
-          >
-            <HeartPulse className="w-4 h-4 stroke-[2.6]" />
-            <span>
-              SALVAR #{hud.reviveTarget.slotNumber} {hud.reviveTarget.nick} ({kRevive})
-            </span>
-          </button>
-        )}
-
-        {isGroundCombat && !hud.isPlayerDowned && hud.usingMedkit && (
-          <div className="w-56 bg-black/80 border border-emerald-400 px-3 py-1.5">
-            <div className="flex items-center justify-between text-[10px] font-mono text-emerald-300 mb-1">
-              <span>USANDO KIT MÉDICO...</span>
-              <span>{Math.round(hud.medkitProgress * 100)}%</span>
-            </div>
-            <div className="w-full h-1.5 bg-neutral-800">
-              <div
-                className="h-full bg-emerald-400 transition-[width] duration-75"
-                style={{ width: `${Math.round(hud.medkitProgress * 100)}%` }}
-              />
-            </div>
-          </div>
-        )}
-
-        {isGroundCombat && !hud.isPlayerDowned && hud.nearbyVending && !hud.inVehicle && (
-          <button
-            type="button"
-            onPointerDown={(e) => {
-              e.stopPropagation();
-              e.preventDefault();
-              onOpenVending();
-            }}
-            className="pointer-events-auto touch-none flex items-center gap-2 px-4 py-2 bg-cyan-500 hover:bg-cyan-400 border-2 border-white text-black font-black text-xs uppercase tracking-wider shadow-xl cursor-pointer whitespace-nowrap"
-          >
-            <IconVendingSvg className="w-4 h-4 shrink-0" />
-            <span>[{kInteract}] ABRIR LOJINHA</span>
-          </button>
-        )}
-
-        {isGroundCombat && !hud.isPlayerDowned && hud.nearbyVehicle && !hud.inVehicle && (
-          <button
-            type="button"
-            onPointerDown={(e) => {
-              e.stopPropagation();
-              e.preventDefault();
-              onToggleVehicle();
-            }}
-            className="pointer-events-auto touch-none flex items-center gap-2 px-4 py-2 bg-amber-500 hover:bg-amber-400 border-2 border-white text-black font-black text-xs uppercase tracking-wider shadow-xl cursor-pointer whitespace-nowrap"
-          >
-            <IconVehicleSvg className="w-4 h-4 shrink-0" />
-            <span>[{kInteract}] DIRIGIR {hud.nearbyVehicle.name}</span>
-          </button>
-        )}
-
-        {isGroundCombat && hud.inVehicle && (
-          <div className="pointer-events-auto flex flex-col items-center gap-1.5 bg-black/82 border border-amber-400/70 px-3.5 py-2 shadow-2xl w-64">
-            <div className="w-full flex items-center justify-between text-[11px] font-black uppercase">
-              <span className="flex items-center gap-1.5 text-amber-300">
-                <IconVehicleSvg className="w-4 h-4 shrink-0" />
-                <span>{hud.inVehicle.name}</span>
-              </span>
-              <span className="font-mono text-white tabular-nums">
-                {hud.inVehicle.speedKmh} km/h
-              </span>
-            </div>
-            <div className="w-full flex items-center gap-2">
-              <div className="flex-1 h-2 bg-neutral-800 overflow-hidden">
-                <div
-                  className={`h-full transition-all ${
-                    hud.inVehicle.isBurning ? 'bg-red-500' : 'bg-emerald-400'
-                  }`}
-                  style={{
-                    width: `${Math.max(0, Math.min(100, (hud.inVehicle.hp / hud.inVehicle.maxHp) * 100))}%`,
-                  }}
-                />
-              </div>
-              <span className="text-[9px] font-mono text-neutral-300 tabular-nums">
-                {Math.ceil(hud.inVehicle.hp)}/{hud.inVehicle.maxHp}
-              </span>
-            </div>
-            <div className="w-full flex items-center justify-between text-[10px] font-mono">
-              <span
-                className={
-                  hud.inVehicle.isBurning
-                    ? 'text-red-400 font-black'
-                    : hud.inVehicle.isDriver === false
-                      ? 'text-cyan-300 font-bold'
-                      : 'text-neutral-400'
-                }
-              >
-                {hud.inVehicle.isBurning
-                  ? 'CARRO EM CHAMAS!'
-                  : hud.inVehicle.isDriver === false
-                    ? `PASSAGEIRO · ${hud.inVehicle.passengerCount} a bordo`
-                    : `${hud.inVehicle.passengerCount} a bordo`}
-              </span>
+        {isGroundCombat && !hud.isPlayerDowned && (hud.reviveTarget && hud.reviveProgress <= 0 || (hud.nearbyVending && !hud.inVehicle) || (hud.nearbyVehicle && !hud.inVehicle)) && (
+          <div className="flex items-center justify-center gap-3">
+            {hud.reviveTarget && hud.reviveProgress <= 0 && (
               <button
                 type="button"
+                title={`Salvar #${hud.reviveTarget.slotNumber} ${hud.reviveTarget.nick} (${kRevive})`}
                 onPointerDown={(e) => {
                   e.stopPropagation();
                   e.preventDefault();
-                  onToggleVehicle();
+                  input.triggerRevive();
                 }}
-                className="touch-none px-2.5 py-1 bg-red-600 hover:bg-red-500 text-white font-black uppercase cursor-pointer"
+                className="pointer-events-auto touch-none w-[54px] h-[54px] rounded-full bg-emerald-600/85 hover:bg-emerald-500 active:scale-95 border-[1.5px] border-white text-white flex flex-col items-center justify-center shadow-[0_0_14px_rgba(16,185,129,0.55)] cursor-pointer"
               >
-                SAIR [{kInteract}]
+                <IconReviveSvg className="w-5 h-5 text-white drop-shadow" />
+                <span className="text-[7.5px] font-black uppercase leading-none mt-0.5 tracking-tight drop-shadow">
+                  SALVAR
+                </span>
               </button>
+            )}
+
+            {hud.nearbyVending && !hud.inVehicle && (
+              <button
+                type="button"
+                title={`Abrir Lojinha (${kInteract})`}
+                onPointerDown={(e) => {
+                  e.stopPropagation();
+                  e.preventDefault();
+                  onOpenVending();
+                }}
+                className="pointer-events-auto touch-none w-[54px] h-[54px] rounded-full bg-black/55 hover:bg-cyan-500/80 active:scale-95 border-[1.5px] border-cyan-300/90 text-white flex flex-col items-center justify-center shadow-lg cursor-pointer"
+              >
+                <IconHandUseSvg className="w-5 h-5 text-cyan-200 drop-shadow" />
+                <span className="text-[7.5px] font-black uppercase leading-none mt-0.5 tracking-tight drop-shadow">
+                  USAR
+                </span>
+              </button>
+            )}
+
+            {hud.nearbyVehicle && !hud.inVehicle && (() => {
+              const hasDriver = Boolean(hud.nearbyVehicle.hasDriver);
+              return (
+                <button
+                  type="button"
+                  title={
+                    hasDriver
+                      ? `Entrar como Passageiro em ${hud.nearbyVehicle.name} (${kInteract})`
+                      : `Dirigir ${hud.nearbyVehicle.name} (${kInteract})`
+                  }
+                  onPointerDown={(e) => {
+                    e.stopPropagation();
+                    e.preventDefault();
+                    onToggleVehicle();
+                  }}
+                  className={`pointer-events-auto touch-none w-[54px] h-[54px] rounded-full active:scale-95 border-[1.5px] text-white flex flex-col items-center justify-center shadow-lg cursor-pointer ${
+                    hasDriver
+                      ? 'bg-black/55 hover:bg-sky-500/85 border-sky-300/90'
+                      : 'bg-black/55 hover:bg-amber-500/85 border-amber-300/90'
+                  }`}
+                >
+                  <IconSteeringWheelSvg
+                    className={`w-5 h-5 drop-shadow ${
+                      hasDriver ? 'text-sky-300' : 'text-amber-300'
+                    }`}
+                  />
+                  <span
+                    className={`font-black uppercase leading-none mt-0.5 drop-shadow ${
+                      hasDriver
+                        ? 'text-[6.2px] tracking-tighter'
+                        : 'text-[7.5px] tracking-tight'
+                    }`}
+                  >
+                    {hasDriver ? 'PASSAGEIRO' : 'DIRIGIR'}
+                  </span>
+                </button>
+              );
+            })()}
+          </div>
+        )}
+
+        {isGroundCombat && hud.inVehicle && (
+          <div className="pointer-events-none flex items-center justify-center gap-3">
+            <div
+              className="flex items-center gap-1.5 px-1.5 py-0.5"
+              title={`${hud.inVehicle.name}: ${Math.ceil(hud.inVehicle.hp)}/${hud.inVehicle.maxHp} HP`}
+            >
+              <IconVehicleHealthSvg
+                hpRatio={hud.inVehicle.hp / Math.max(1, hud.inVehicle.maxHp)}
+                isBurning={hud.inVehicle.isBurning}
+                className="w-8 h-8 shrink-0"
+              />
+              <span
+                className="font-mono font-black text-base leading-none text-white tabular-nums"
+                style={{ textShadow: '0 1px 3px #000, 0 0 6px rgba(0,0,0,0.95)' }}
+              >
+                {hud.inVehicle.passengerCount}
+              </span>
             </div>
+            <button
+              type="button"
+              title={`Sair do Veículo (${kInteract})`}
+              onPointerDown={(e) => {
+                e.stopPropagation();
+                e.preventDefault();
+                onToggleVehicle();
+              }}
+              className="pointer-events-auto touch-none w-11 h-11 rounded-full bg-black/50 hover:bg-red-600/85 active:scale-95 border-[1.5px] border-red-400/85 text-white flex flex-col items-center justify-center shadow-lg cursor-pointer shrink-0"
+            >
+              <LogOut className="w-4 h-4 text-red-300 drop-shadow" />
+              <span className="text-[7px] font-black uppercase leading-none mt-0.5 tracking-tight drop-shadow">
+                SAIR
+              </span>
+            </button>
           </div>
         )}
 
